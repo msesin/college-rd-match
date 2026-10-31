@@ -1,18 +1,19 @@
-"""Create fictional sample students to try the Students tab, the student portal and the matching engine.
+"""Create fictional sample students to try the Students tab, the student portal and the AI matching.
 
-Usage: python manage.py create_sample_students              (safe to re-run; resets the samples)
-       python manage.py create_sample_students --demo-only  (resets only the demo student; for cron)
+Usage: python manage.py create_sample_students                       (safe to re-run; resets the samples)
+       python manage.py create_sample_students --logins <password>   (also a login for each, to test locally)
+       python manage.py create_sample_students --demo-only           (resets only the demo student; for cron)
        python manage.py create_sample_students --delete
 
-The people are invented. Their cohort is "sample" so they are easy to find and remove.
-Each has full structured data (school, grades by subject on their school's scale, class rank, tests,
-curriculum, majors, awards, activities, work), 12 college choices and a generated transcript image,
-so they can open the portal and submit without changing anything. Re-running resets them to "not
-submitted". The profile ratings (school type, talent, activities, volunteering, work) and the
-self-summary ratings come from Gemini (run_matching --sample) and are kept while the texts are unchanged.
-One of them is the public demo login (sources/demo.py; username and password in README.md); the others
-have no login. Each gets the email <first name>.sample@example.com (use --email to give the second one a
-real inbox, to test sign-up by email). Needs STUDENT_DATA_KEY in .env (names are stored encrypted).
+The people are invented. Their cohort is "sample" so they are easy to find and remove, and the AI may evaluate them
+(ALLOW_STUDENT_DATA_TO_AI is not needed). Each has full structured data (school, grades by subject on their school's
+scale, class rank, tests, curriculum, majors, awards, activities, work), 12 college choices (two of them include a
+college typed in under "Other") and a generated transcript image, so they can open the portal and submit without
+changing anything. Re-running resets them to "not submitted" and unlocks their lists; the AI's results are kept.
+One of them is the public demo login (sources/accounts.py; username and password in README.md); the others have a login
+only with --logins (username: first letter of the first name + last name, e.g. amelnyk). Each gets the email
+<first name>.sample@example.com (use --email to give the second one a real inbox, to test sign-up by email). Needs
+STUDENT_DATA_KEY in .env (names are stored encrypted).
 """
 
 from decimal import Decimal
@@ -23,9 +24,9 @@ from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
 from django.core.management.base import BaseCommand, CommandError
 
-from colleges.models import CollegeChoice, Student, StudentFile, StudentIdentity
-from sources import demo, matching
-from sources.crypto import MissingKey, decrypt, email_fingerprint, encrypt
+from colleges.models import College, CollegeChoice, Student, StudentFile, StudentIdentity
+from sources import accounts
+from sources.students import MissingKey, decrypt, email_fingerprint, encrypt
 from sources.students import delete_student
 
 
@@ -36,7 +37,7 @@ def ua(**grades):
 
 SAMPLES = [
     {
-        "name": "Solomiya Solomiya", "pronouns": "she", "school_name": "Kyiv Natural Science Lyceum No. 145, Kyiv", "det_score": 140, "sat_score": 1490, "class_top_pct": 5,
+        "name": "Solomiya Solomiya", "gender": "female", "school_name": "Kyiv Natural Science Lyceum No. 145, Kyiv", "det_score": 140, "sat_score": 1490, "class_top_pct": 5,
         "curriculum": "no", "gpa_note": "Year 11 (2025-26), Ukrainian 12-point scale",
         "subject_grades": ua(Ukrainian_language=11, Ukrainian_literature=11, World_literature=11, English=12,
                              History_of_Ukraine=10, World_history=11, Algebra=12, Geometry=12, Physics=12,
@@ -54,13 +55,14 @@ SAMPLES = [
                         "where I can study mathematics deeply and also learn how it is used in economics and computing.",
     },
     {
-        "name": "Andrii Melnyk", "pronouns": "he", "school_name": "Secondary School No. 12, Bila Tserkva", "det_score": 125, "sat_score": None, "class_top_pct": 10,
+        "name": "Andrii Melnyk", "gender": "male", "school_name": "Secondary School No. 12, Bila Tserkva", "det_score": 125, "sat_score": None, "class_top_pct": 10,
         "curriculum": "no", "gpa_note": "Year 11 (2025-26), Ukrainian 12-point scale",
         "subject_grades": ua(Ukrainian_language=11, Ukrainian_literature=12, World_literature=12, English=10,
                              History_of_Ukraine=12, World_history=12, Law=11, Algebra=9, Geometry=9, Physics=9,
                              Chemistry=10, Biology=10, Geography=11, Informatics=10),
         "transcript_note": "Strong in humanities; studied online for two years during displacement.",
         "major_1": "Political Science", "major_2": "History", "major_3": "Philosophy",
+        "other_colleges": ["University of Notre Dame"],
         "academic_note": "Regional history olympiad finalist 2025.",
         "activities": "Founder and coordinator of a volunteer group supporting displaced families in my town (2023-now, "
                       "8 h/week; 15 volunteers, 40 families helped). Captain of the school debate club (2024-now).",
@@ -70,7 +72,7 @@ SAMPLES = [
                         "philosophy for fun. I want small discussion-based classes and a community that cares about the world.",
     },
     {
-        "name": "Sofiia Bondarenko", "pronouns": "she", "school_name": "Pechersk School International, Kyiv", "det_score": 135, "sat_score": 1400, "class_top_pct": None,
+        "name": "Sofiia Bondarenko", "gender": "female", "school_name": "Pechersk School International, Kyiv", "det_score": 135, "sat_score": 1400, "class_top_pct": None,
         "curriculum": "ib", "gpa_note": "IB Diploma, predicted grades",
         "subject_grades": {"Biology HL": 7, "Chemistry HL": 6, "English A HL": 6, "Mathematics AA SL": 5,
                            "History SL": 6, "Ukrainian A SL": 7, "Core (TOK/EE)": 2},
@@ -86,7 +88,7 @@ SAMPLES = [
                         "where I can do undergraduate research and still have time for music.",
     },
     {
-        "name": "Maksym Shevchenko", "pronouns": "he", "school_name": "Lviv Physics and Mathematics Lyceum, Lviv", "det_score": 130, "sat_score": 1520, "class_top_pct": 5,
+        "name": "Maksym Shevchenko", "gender": "male", "school_name": "Lviv Physics and Mathematics Lyceum, Lviv", "det_score": 130, "sat_score": 1520, "class_top_pct": 5,
         "curriculum": "no", "gpa_note": "Year 11 (2025-26), Ukrainian 12-point scale",
         "subject_grades": ua(Ukrainian_language=10, Ukrainian_literature=9, World_literature=10, English=11,
                              History_of_Ukraine=10, World_history=10, Algebra=12, Geometry=12, Physics=12,
@@ -102,7 +104,7 @@ SAMPLES = [
                         "STEM college where students help each other rather than compete.",
     },
     {
-        "name": "Dmytro Lysenko", "pronouns": "he", "school_name": "Secondary School No. 7, Kremenchuk", "det_score": 120, "sat_score": 1250, "class_top_pct": 50,
+        "name": "Dmytro Lysenko", "gender": "male", "school_name": "Secondary School No. 7, Kremenchuk", "det_score": 120, "sat_score": 1250, "class_top_pct": 50,
         "curriculum": "no", "gpa_note": "Year 11 (2025-26), Ukrainian 12-point scale",
         "subject_grades": ua(Ukrainian_language=8, Ukrainian_literature=8, World_literature=9, English=9,
                              History_of_Ukraine=9, World_history=9, Algebra=9, Geometry=8, Physics=8, Chemistry=7,
@@ -118,7 +120,7 @@ SAMPLES = [
                         "more than theory. I want a friendly college with strong business connections and internships.",
     },
     {
-        "name": "Iryna Tkachenko", "pronouns": "she", "school_name": "American School of Warsaw, Poland", "det_score": None, "sat_score": 1380, "class_top_pct": 25,
+        "name": "Iryna Tkachenko", "gender": "female", "school_name": "American School of Warsaw, Poland", "det_score": None, "sat_score": 1380, "class_top_pct": 25,
         "curriculum": "ap", "gpa": Decimal("3.50"), "gpa_note": "American school in Warsaw since 2022, unweighted GPA",
         "subject_grades": {"AP US Government": "A", "AP World History": "A-", "AP Macroeconomics": "B+",
                            "English 11": "A", "Precalculus": "B", "Chemistry": "B+", "Spanish III": "A-",
@@ -136,11 +138,12 @@ SAMPLES = [
                         "international organisations.",
     },
     {
-        "name": "Nazar Hrytsenko", "pronouns": "he", "school_name": "British International School, Kyiv", "det_score": 150, "sat_score": 1560, "class_top_pct": 1,
+        "name": "Nazar Hrytsenko", "gender": "male", "school_name": "British International School, Kyiv", "det_score": 150, "sat_score": 1560, "class_top_pct": 1,
         "curriculum": "alevels", "gpa_note": "A-level predicted grades",
         "subject_grades": {"Mathematics": "A*", "Further Mathematics": "A*", "Physics": "A*", "Computer Science": "A"},
         "transcript_note": "British curriculum school in Kyiv.",
         "major_1": "Physics", "major_2": "Mathematics", "major_3": "Computer Science",
+        "other_colleges": ["Carnegie Mellon University"],
         "academic_note": "Gold medal, International Physics Olympiad 2026. Silver medal, European Physics Olympiad 2025. "
                          "Co-author of a paper on plasma simulation with a university group (2025).",
         "activities": "Physics olympiad training, self-study (10+ h/week). Astronomy club.",
@@ -150,7 +153,7 @@ SAMPLES = [
                         "want professors who take undergraduates into their labs.",
     },
     {
-        "name": "Kateryna Marchenko", "pronouns": "she", "school_name": "Gymnasium No. 1, Zhytomyr", "det_score": 135, "sat_score": 1420, "class_top_pct": 10,
+        "name": "Kateryna Marchenko", "gender": "female", "school_name": "Gymnasium No. 1, Zhytomyr", "det_score": 135, "sat_score": 1420, "class_top_pct": 10,
         "curriculum": "no", "gpa_note": "Year 11 (2025-26), Ukrainian 12-point scale",
         "subject_grades": ua(Ukrainian_language=11, Ukrainian_literature=12, World_literature=12, English=12,
                              History_of_Ukraine=11, World_history=11, Law=11, Algebra=10, Geometry=10, Physics=9,
@@ -170,7 +173,10 @@ SAMPLES = [
 # Earlier names of sample students: a reset renames them instead of creating a second student.
 RENAMED = {"Olena Kovalenko": "Solomiya Solomiya"}
 
-DEFAULTS = {"gpa": None, "class_top_pct": None, "notes": "", "submitted_at": None}
+DEFAULTS = {"gpa": None, "class_top_pct": None, "notes": "", "submitted_at": None, "choices_locked_at": None}
+# What a reset takes out of attributes (the AI's results, in AIMatch, are kept)
+RESET_KEYS = ("updates", "ocr_runs", "reopens", "reopen_snapshot", "transcript_read", "ai_pending", "ai_flags",
+              "profile_read", "vibe_read")
 
 
 def previous_year(grades):
@@ -183,19 +189,14 @@ def previous_year(grades):
     return out
 
 
-def sample_choices(student, colleges, n=12):
-    """The colleges the student can apply to (no hard rule against them) whose top programs fit the student's
-    majors best. With fewer than n of those (a short list, like the demo's), the others fill it up, last."""
-    levels = matching.student_levels(student)
-    fits, others = [], []
-    for d in colleges.values():
-        row = matching.score(student, d, levels)
-        if not row.excluded:
-            fits.append((-row.metrics["major"].score, d.college.name, d))
-        else:
-            others.append((d.college.name, d))
-    chosen = [d.college for _, _, d in sorted(fits)[:n]]
-    return chosen + [d.college for _, d in sorted(others)[:n - len(chosen)]]
+def sample_choices(i, colleges, n=12):
+    """n colleges for the i-th sample student: from the colleges where most UGS students were admitted, a different
+    stretch for each student (a fictional list; the AI's "Consider these" does the real suggesting)."""
+    ranked = sorted(colleges, key=lambda c: (-sum((getattr(c, "profile", None) and c.profile.ugs_admits or {}).values()),
+                                             c.name))
+    start = (i * 5) % max(1, len(ranked))
+    picked = (ranked[start:] + ranked[:start])[:n]
+    return sorted(picked, key=lambda c: ranked.index(c))
 
 
 def write_transcript(student):
@@ -205,7 +206,9 @@ def write_transcript(student):
     rows = [("FICTIONAL SAMPLE STUDENT - NOT A REAL TRANSCRIPT", ""), ("", ""), ("Student", student.code),
             ("Curriculum", "National curriculum" if student.curriculum == "no" else student.get_curriculum_display()),
             ("Grades", student.gpa_note), ("", "")]
-    rows += [(subject, str(grade)) for subject, grade in student.subject_grades.items()]
+    from sources.transcripts import grade_text
+
+    rows += [(subject, grade_text(grade)) for subject, grade in student.subject_grades.items()]
     if student.class_top_pct is not None:
         rows += [("", ""), ("Class rank", f"top {student.class_top_pct:g}%")]
     font = ImageFont.load_default(size=20)
@@ -229,6 +232,8 @@ class Command(BaseCommand):
         parser.add_argument("--demo-only", action="store_true",
                             help="Only reset the demo student (for cron: undoes what visitors changed)")
         parser.add_argument("--email", help=f"Give {SAMPLES[1]['name']} this email (to test sign-up with a real inbox)")
+        parser.add_argument("--logins", metavar="PASSWORD",
+                            help="Give every sample student but the demo a login with this password (local testing)")
 
     def handle(self, *args, **opts):
         samples = Student.objects.filter(cohort="sample")
@@ -242,12 +247,12 @@ class Command(BaseCommand):
         for old, new in RENAMED.items():
             if old in existing and new not in existing:
                 existing[new] = existing.pop(old)
-        colleges = matching.load_colleges()
+        colleges = list(College.objects.select_related("profile"))
         for i, data in enumerate(SAMPLES):
             data = {**DEFAULTS, **data}
             data.setdefault("subject_grades_prev", previous_year(data.get("subject_grades", {})))
-            name = data.pop("name")
-            if opts["demo_only"] and name != demo.DEMO_STUDENT:
+            name, others = data.pop("name"), data.pop("other_colleges", [])
+            if opts["demo_only"] and name != accounts.DEMO_STUDENT:
                 continue
             try:
                 token = encrypt(name)
@@ -256,9 +261,8 @@ class Command(BaseCommand):
             st = existing.get(name) or Student.objects.create(cohort="sample")
             for field, value in data.items():
                 setattr(st, field, value)
-            # back to the start: no edit lock, no autofill count, no reading of a visitor's upload (ratings are kept)
-            st.attributes = {k: v for k, v in (st.attributes or {}).items()
-                             if k not in ("reopens", "ocr_runs", "transcript_read", "ai_pending", "ai_flags")}
+            # back to the start: not submitted, list unlocked, no update or autofill count (the AI's results are kept)
+            st.attributes = {k: v for k, v in (st.attributes or {}).items() if k not in RESET_KEYS}
             st.save()
             identity, _ = StudentIdentity.objects.get_or_create(student=st)
             identity.name_encrypted = token
@@ -267,13 +271,15 @@ class Command(BaseCommand):
             identity.email_hash = email_fingerprint(email)
             identity.save()
 
-            # 12 college choices and a transcript, so the form can be submitted as it is
+            # 12 college choices (the last ones typed in under "Other" for two students) and a transcript, so the form
+            # can be submitted as it is
             st.choices.all().delete()
             pool = colleges
-            if name == demo.DEMO_STUDENT and demo.demo_college_ids():   # the public demo only sees its 15 colleges
-                pool = {k: d for k, d in colleges.items() if k in demo.demo_college_ids()}
-            CollegeChoice.objects.bulk_create([CollegeChoice(student=st, college=c, rank=rank)
-                                               for rank, c in enumerate(sample_choices(st, pool), start=1)])
+            if name == accounts.DEMO_STUDENT and accounts.demo_college_ids():   # the public demo only sees its 15 colleges
+                pool = [c for c in colleges if c.unitid in accounts.demo_college_ids()]
+            rows = [(c, "") for c in sample_choices(i, pool, 12 - len(others))] + [(None, o) for o in others]
+            CollegeChoice.objects.bulk_create([CollegeChoice(student=st, college=c, other_name=o, rank=rank)
+                                               for rank, (c, o) in enumerate(rows, start=1)])
             for f in st.files.all():
                 path = (settings.STUDENT_FILES_DIR / f.file_path).resolve()
                 if settings.STUDENT_FILES_DIR.resolve() in path.parents and path.exists():
@@ -281,31 +287,55 @@ class Command(BaseCommand):
                 f.delete()
             write_transcript(st)
 
-            if name == demo.DEMO_STUDENT:
+            if name == accounts.DEMO_STUDENT:
                 self.demo_login(st)
-            elif st.user_id:   # only the demo student has a login
+            elif opts["logins"]:
+                self.sample_login(st, name, opts["logins"])
+            elif st.user_id:   # without --logins, only the demo student has a login
                 user, st.user = st.user, None
                 st.save(update_fields=["user"])
                 if not user.is_staff:
                     user.delete()
         if opts["demo_only"]:
-            self.stdout.write(self.style.SUCCESS(f"Demo student reset (login: {demo.DEMO_USERNAME})"))
+            self.stdout.write(self.style.SUCCESS(f"Demo student reset (login: {accounts.DEMO_USERNAME})"))
         else:
             self.stdout.write(self.style.SUCCESS(f"{len(SAMPLES)} sample students ready (cohort 'sample'), not submitted"))
-            self.stdout.write(f"Demo login: {demo.DEMO_USERNAME} / {demo.DEMO_PASSWORD} ({demo.DEMO_STUDENT}, fictional)")
+            self.stdout.write(f"Demo login: {accounts.DEMO_USERNAME} / {accounts.DEMO_PASSWORD} ({accounts.DEMO_STUDENT}, fictional)")
+            if opts["logins"]:
+                users = Student.objects.filter(cohort="sample", user__isnull=False).exclude(user__username=accounts.DEMO_USERNAME)
+                self.stdout.write("Sample logins (password as given): " + ", ".join(sorted(s.user.username for s in users)))
 
     def demo_login(self, st):
         """The public demo login, with the password from README.md; set again on every reset."""
-        user = st.user or User.objects.filter(username=demo.DEMO_USERNAME).first()
+        user = st.user or User.objects.filter(username=accounts.DEMO_USERNAME).first()
         if user and user.is_staff:
             raise CommandError(f"The staff account '{user.username}' cannot be the demo login.")
-        user = user or User(username=demo.DEMO_USERNAME)
-        user.username = demo.DEMO_USERNAME
+        user = user or User(username=accounts.DEMO_USERNAME)
+        user.username = accounts.DEMO_USERNAME
         try:
-            validate_password(demo.DEMO_PASSWORD, user)
+            validate_password(accounts.DEMO_PASSWORD, user)
         except ValidationError as exc:
             raise CommandError("The demo password does not pass the password rules: " + " ".join(exc.messages))
-        user.set_password(demo.DEMO_PASSWORD)
+        user.set_password(accounts.DEMO_PASSWORD)
+        user.save()
+        if st.user_id != user.pk:
+            st.user = user
+            st.save(update_fields=["user"])
+
+    def sample_login(self, st, name, password):
+        """A login for a sample student (local testing): username from the name, the password given."""
+        if st.user_id:
+            user = st.user
+        else:
+            first, last = accounts.split_name(name)
+            user = User(username=accounts.make_username(first, last))
+        if user.is_staff:
+            raise CommandError(f"The staff account '{user.username}' cannot be a sample student's login.")
+        try:
+            validate_password(password, user)
+        except ValidationError as exc:
+            raise CommandError("The password does not pass the password rules: " + " ".join(exc.messages))
+        user.set_password(password)
         user.save()
         if st.user_id != user.pk:
             st.user = user

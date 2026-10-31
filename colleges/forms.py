@@ -1,6 +1,6 @@
 from django import forms
 
-from colleges.models import ColumnSetting, CollegeProfile, Program
+from colleges.models import ColumnSetting, CollegeProfile
 
 
 def profile_form_class(fields):
@@ -17,38 +17,41 @@ class ColumnSettingForm(forms.ModelForm):
         widgets = {"description": forms.Textarea(attrs={"rows": 4})}
 
 
-class ProgramForm(forms.ModelForm):
-    class Meta:
-        model = Program
-        fields = ["position", "name", "ranking", "rank_value", "source_url"]
-        labels = {"position": "Position (1 = strongest)", "rank_value": "Rank number (optional)"}
-
-
 class SubjectGradesField(forms.CharField):
-    """Student.subject_grades edited as 'Subject: grade' lines."""
+    """Student.subject_grades edited as 'Subject [level]: grades' lines (sources/transcripts.parse_grades): semesters
+    by position ('10 / 11 / 11': 1st, 2nd, year; any part may be empty; one grade alone is a year grade), trimesters
+    and quarters labelled ('T1 A / T2 A- / Y A'), '(in progress)' after a grade that is not final. The student portal
+    shows it as a grid (portal.html); staff edit the text."""
 
-    widget = forms.Textarea(attrs={"rows": 8, "placeholder": "Algebra: 11\nBiology: 10\nHistory of Ukraine: 12"})
+    widget = forms.Textarea(attrs={"rows": 8, "data-grades": "1",
+                                   "placeholder": "Algebra: 10 / 11\nBiology: 10 / 10 / 10\nHistory of Ukraine: 12\n"
+                                                  "Chemistry [Honors]: T1 A / T2 A- (in progress)"})
+
+    STUDENT_HELP = ("Choose how your school grades that year (semesters, trimesters, quarters or a year grade only), "
+                    "then give each subject's grades on your school's own scale (1-12, 1-7, A*-E, A-F, percents...), "
+                    "and the final/year grade if there is one. Level: Honors, Advanced, AP, IB HL or SL, A-level..., "
+                    "or empty for a regular course. School year not over? Enter the grades you have so far and tick "
+                    "'in progress' above that term. For IB, add a subject 'Core (TOK/EE)' with the bonus points as "
+                    "its year grade.")
 
     def __init__(self, *args, **kwargs):
         kwargs.pop("encoder", None)
         kwargs.pop("decoder", None)
         kwargs["required"] = False
-        kwargs.setdefault("help_text", "One subject per line, 'Subject: grade', on your school's own scale "
-                                       "(Ukrainian 1-12, IB 1-7, A-levels A*-E, US letter grades; start AP courses "
-                                       "with 'AP'). For IB, add 'Core (TOK/EE): 2' for the bonus points.")
+        kwargs.setdefault("help_text", self.STUDENT_HELP)
         super().__init__(*args, **kwargs)
 
     def prepare_value(self, value):
-        from sources.transcript import format_grades
+        from sources.transcripts import format_grades
 
         return format_grades(value) if isinstance(value, dict) else value
 
     def to_python(self, value):
-        from sources.transcript import parse_grades
+        from sources.transcripts import parse_grades
 
         return parse_grades(value)
 
     def has_changed(self, initial, data):
-        from sources.transcript import parse_grades
+        from sources.transcripts import parse_grades
 
         return parse_grades(data) != (initial or {})

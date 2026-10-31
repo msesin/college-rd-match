@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
 # Daily backup of the dashboard database. Keeps 14 days.
-# Cron (crontab -e):  30 3 * * * /home/ubuntu/ugs-rd-matching/deploy/backup.sh
+# Cron (crontab -e):  33 3 * * * /home/ubuntu/ugs-rd-matching/deploy/backup.sh
+# (3:33, not on a 10-minute mark: the demo reset runs then, and would wait for the backup's lock)
 set -euo pipefail
 APP=/home/ubuntu/ugs-rd-matching
 OUT=/home/ubuntu/ugs-backups
+# A failed backup sends a Telegram alert (docs/alerts.md)
+trap '"$APP/.venv/bin/python" "$APP/deploy/service_alerts.py" notify "The daily database backup failed (deploy/backup.sh, line $LINENO). Run it by hand to see why: $APP/deploy/backup.sh"' ERR
 mkdir -p "$OUT"
 STAMP=$(date +%Y%m%d-%H%M)
 # sqlite3's online backup is safe while the site is running (a plain file copy may not be)

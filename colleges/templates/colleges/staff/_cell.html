@@ -1,0 +1,17 @@
+{% load dash %}{% spaceless %}
+{% if source %}<span class="dot {{ source.source }}" title="Source: {{ source_label }} — {{ source.detail }}{% if source.user %} ({{ source.user }}){% endif %}, {{ source.created_at|date:'Y-m-d' }}"></span>{% endif %}
+{% if col.kind == "longtext" %}
+  {% with text=p|attr_of:col.fields.0 %}{% if text %}<span title="{{ text }}">{{ text|truncatechars:long }}</span>{% else %}<span class="muted">empty</span>{% endif %}{% endwith %}
+{% elif col.kind == "choice" %}
+  {% with level=p|attr_of:col.fields.0 rationale=p|attr_of:col.fields.1 %}
+  {% if level %}<span class="badge l{{ level|choice_rank }}">{{ p|choice_label:col.fields.0 }}</span>{% else %}<span class="muted">not set</span>{% endif %}
+  {% if rationale %}<div class="small muted" title="{{ rationale }}">{{ rationale|truncatechars:short }}</div>{% endif %}
+  {% endwith %}
+{% elif col.kind == "hubspot" %}
+  {% if hubspot_items %}<div class="scroll-list">{% for r in hubspot_items %}<div class="hs-note"><b>{{ r.title|truncatechars:60 }}</b><br>{{ r.raw_text|default:"(empty)"|linebreaksbr }}</div>{% endfor %}</div>
+  <a href="{% url 'college_detail' college.unitid %}#hubspot" class="small">See details →</a>{% else %}<span class="muted">none</span>{% endif %}
+{% elif col.kind == "applying" %}
+  {% if applying %}<b>{{ applying }}</b> <span class="small muted">applying</span>{% else %}<span class="muted">0</span>{% endif %}
+  {% if listed %}<div class="small muted" title="Submitted students with this college on their list, locked in or not">on {{ listed }} list{{ listed|pluralize }}</div>{% endif %}
+{% endif %}
+{% endspaceless %}

@@ -1,7 +1,8 @@
 {% extends "colleges/portal/base.html" %}
+{% block pagewidth %}narrow{% endblock %}
 {% block title %}Sign up{% endblock %}
 {% block content %}
-<div class="card" style="max-width:480px; margin:30px auto">
+<div class="card" style="margin-top:30px">
   <h1>Sign up or reset your password</h1>
   <p class="muted">{% if domains %}Enter your {% for d in domains %}@{{ d }}{% if not forloop.last %} or {% endif %}{% endfor %} email address{% else %}Enter the email address UGS has for you{% endif %}. We will send you a link to set your password.</p>
   <form method="post">{% csrf_token %}

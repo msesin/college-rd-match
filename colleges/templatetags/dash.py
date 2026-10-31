@@ -5,29 +5,6 @@ from django import template
 register = template.Library()
 
 
-@register.simple_tag(takes_context=True)
-def qs(context, **changes):
-    """Current query string with some parameters changed (None or '' removes one)."""
-    params = context["request"].GET.copy()
-    for k, v in changes.items():
-        if v in (None, ""):
-            params.pop(k, None)
-        else:
-            params[k] = v
-    encoded = params.urlencode()
-    return f"?{encoded}" if encoded else "?"
-
-
-@register.simple_tag(takes_context=True)
-def sort_link(context, column):
-    """Link that sorts by `column`, toggling direction if already sorted by it."""
-    current, direction = context.get("sort"), context.get("dir", "asc")
-    new_dir = "asc" if str(current) == str(column) and direction == "desc" else "desc"
-    if str(column) == "name" and str(current) != "name":
-        new_dir = "asc"
-    return qs(context, sort=column, dir=new_dir)
-
-
 @register.filter
 def get_item(d, key):
     return d.get(key)
@@ -51,81 +28,46 @@ def choice_rank(value):
 
 
 @register.filter
-def transcript_levels(student):
-    """{"gpa": (level, reason), "rank": ..., "coursework": ...} as the matching engine sees them."""
-    from sources import transcript
-
-    return {"gpa": transcript.gpa_level(student), "rank": transcript.class_rank_level(student),
-            "coursework": transcript.coursework_level(student)}
-
-
-@register.filter
 def grades_text(grades):
-    """{"Biology": 11} -> 'Biology 11 · ...'"""
-    return " · ".join(f"{k} {v}" for k, v in (grades or {}).items())
+    """{"Biology": 11, "Algebra": {"s1": 10, "s2": 11}} -> 'Biology 11 · Algebra S1 10, S2 11'"""
+    from sources.transcripts import grade_text, subject_text
+
+    return " · ".join(f"{subject_text(k, v)} {grade_text(v)}" for k, v in (grades or {}).items())
 
 
 @register.filter
-def pct(value):
-    """12.5 -> '12.5%', 25.0 -> '25%'."""
-    return f"{float(value):g}%"
-
-
-@register.filter
-def num(value):
-    """12.50 -> '12.5', 25.0 -> '25', 6.25 -> '6.25'."""
-    return f"{float(value):g}"
-
-
-@register.filter
-def money(value):
-    """5066953 -> '5.07M', 820000 -> '820k'."""
-    v = float(value)
-    return f"{v / 1e6:.2f}M" if v >= 1e6 else f"{v / 1e3:.0f}k"
-
-
-@register.filter
-def mul(value, factor):
-    try:
-        return value * factor
-    except TypeError:
-        return value
-
-
-@register.filter
-def dictsort_items(d):
-    """A dict's (key, value) pairs sorted by key."""
-    return sorted((d or {}).items())
-
-
-@register.filter
-def sum_values(values):
-    return sum(values or [])
+def rank_text(top_pct):
+    """5.0 -> 'top 5%'; 100 -> 'not in the top 50%'."""
+    if top_pct in (None, ""):
+        return ""
+    return "not in the top 50%" if float(top_pct) >= 100 else f"top {float(top_pct):g}%"
 
 
 @register.simple_tag(takes_context=True)
 def demo_user(context):
-    """True when the public demo account (sources/demo.py) is logged in."""
-    from sources.demo import DEMO_USERNAME
+    """True when the public demo account (sources/accounts.py) is logged in."""
+    from sources.accounts import DEMO_USERNAME
 
     request = context.get("request")
     return bool(request and request.user.is_authenticated and request.user.username == DEMO_USERNAME)
 
 
 @register.simple_tag
-def gemini_warnings():
-    """Why Gemini may be silently off, for staff pages: no key, real students not allowed, or .env changed after
+def ai_warnings():
+    """Why the AI may be silently off, for staff pages: no key, real students not allowed, or .env changed after
     the site started (Django reads .env only at start)."""
     from datetime import datetime
 
     from django.conf import settings
 
+    from sources.ai_match import real_students_allowed
+
     out = []
-    if not os.environ.get("GEMINI_API_KEY"):
-        out.append("No Gemini key: students' answers are not rated and transcripts are not read.")
-    elif os.environ.get("ALLOW_STUDENT_DATA_TO_GEMINI") != "1":
-        out.append("Gemini is off for real students (ALLOW_STUDENT_DATA_TO_GEMINI is not 1): their answers are not "
-                   "rated, their transcripts are not read, and they do not see the transcript autofill (\"Click to autofill\").")
+    if not os.environ.get("CLAUDE_API_KEY"):
+        out.append("No Claude key (CLAUDE_API_KEY): students are not evaluated by the AI and transcripts are not read.")
+    elif not real_students_allowed():
+        out.append("The AI is off for real students (ALLOW_STUDENT_DATA_TO_AI is not 1): they are not evaluated, "
+                   "their transcripts are not read, and they type their grades in.")
     if not os.environ.get("STUDENT_EMAIL_DOMAINS", "").strip():
         out.append("Sign-up is open only to students whose email was added in the admin. To let anyone with your "
                    "organisation's email sign up (and only them), set STUDENT_EMAIL_DOMAINS (e.g. ugs.foundation) in .env.")
@@ -149,7 +91,7 @@ def demo_reset_seconds():
     """Seconds until the next demo reset (cron runs every RESET_MINUTES on the clock: :00, :10, :20, ...)."""
     import time
 
-    from sources.demo import RESET_MINUTES
+    from sources.accounts import RESET_MINUTES
 
     period = RESET_MINUTES * 60
     return int(period - time.time() % period)

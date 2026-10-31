@@ -11,6 +11,7 @@ https://docs.djangoproject.com/en/6.1/ref/settings/
 """
 
 import os
+import sys
 import time
 from pathlib import Path
 
@@ -103,6 +104,9 @@ DATABASES = {
     "default": {
         "ENGINE": "django.db.backends.sqlite3",
         "NAME": DATA_DIR / "db.sqlite3",
+        # Wait up to 30 seconds for another writer (the nightly backup, the demo reset, the AI's background runs)
+        # before "database is locked"; the default 5 was too short while the backup copies the database.
+        "OPTIONS": {"timeout": 30},
     }
 }
 
@@ -176,16 +180,36 @@ LOGIN_REDIRECT_URL = "/"
 LOGOUT_REDIRECT_URL = "/login/"
 # Student uploads (transcripts): max size per file
 STUDENT_UPLOAD_MAX_MB = 10
-# Beta: a notice on every student page that college rules and expectations may have changed (BETA_NOTICE=0 hides it).
+# Beta: a notice on the application form (not after submitting, not for the demo) that college rules and expectations
+# may have changed (BETA_NOTICE=0 hides it).
 BETA_NOTICE = os.environ.get("BETA_NOTICE", "1") == "1"
 
-# After a student submits, ask Gemini for their ratings in the background (sources/student_ai.py).
-STUDENT_AI_ON_SUBMIT = True
+# The AI evaluates a student in a background thread after they submit (sources/ai_match.py); True runs it right
+# away instead (tests).
+AI_MATCH_INLINE = False
+# "Lock in your choices" emails this address (UGS college counseling), if set.
+COUNSELING_EMAIL = os.environ.get("COUNSELING_EMAIL", "")
 
-# External sources
-HUBSPOT_ACCESS_TOKEN = os.environ.get("HUBSPOT_ACCESS_TOKEN", "")
-CDS_DIR = DATA_DIR / "Common Data Sets"
 STUDENT_FILES_DIR = DATA_DIR / "students"
+
+# Errors go to the server's log (sudo journalctl -u ugs) and, as Telegram alerts, to the alert chat shared with
+# news-tracker (sources/alerts.py, docs/alerts.md): pages that crashed and errors in sources/ (the AI, transcripts).
+# Alerts are sent only on the server: not with DJANGO_DEBUG=1, not in tests, not without ALERT_BOT_TOKEN.
+ALERTS = not DEBUG and sys.argv[1:2] != ["test"]
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "filters": {"on_server": {"()": "django.utils.log.RequireDebugFalse"}},  # with DEBUG, Django prints them itself
+    "handlers": {
+        "log": {"class": "logging.StreamHandler"},
+        "server_log": {"class": "logging.StreamHandler", "filters": ["on_server"]},
+        "telegram": {"class": "sources.alerts.TelegramHandler", "level": "ERROR"},
+    },
+    "loggers": {
+        "django.request": {"handlers": ["server_log", "telegram"], "level": "ERROR"},
+        "sources": {"handlers": ["log", "telegram"], "level": "WARNING"},
+    },
+}
 
 
 # Behind the HTTPS reverse proxy on the server (DEBUG is off there).
@@ -196,5 +220,5 @@ if not DEBUG:
     SECURE_HSTS_SECONDS = int(os.environ.get("DJANGO_HSTS_SECONDS", "0"))  # raise once HTTPS works (see docs/deploy.md)
     SECURE_CONTENT_TYPE_NOSNIFF = True
 
-# The app sends no email; Django 6.1 warns about the development mail backend in its default settings.
+# Django 6.1 warns about the development mail backend in its default settings.
 SILENCED_SYSTEM_CHECKS = ["mail.E001"]

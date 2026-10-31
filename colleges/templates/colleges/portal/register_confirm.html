@@ -1,15 +1,40 @@
 {% extends "colleges/portal/base.html" %}
+{% block pagewidth %}narrow{% endblock %}
 {% block title %}Set your password{% endblock %}
 {% block content %}
-<div class="card" style="max-width:480px; margin:30px auto">
+<div class="card" style="margin-top:30px">
   <h1>{% if existing %}Choose a new password{% else %}Welcome! Set your password{% endif %}</h1>
   {% if username %}<p>Your username is <b>{{ username }}</b>. You will use it to log in.</p>
-  {% else %}<p>Enter your name as it appears in your passport. Your username will be the first letter of your first name and your last name.</p>{% endif %}
+  {% else %}<p>Enter your name as it appears in your passport.</p>{% endif %}
   <form method="post">{% csrf_token %}
     {{ form.non_field_errors }}
-    {% for field in form %}<label for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}{{ field.errors }}{% endfor %}
+    {% for field in form %}<label for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}{{ field.errors }}
+    {% if field.name == "last_name" %}<div class="info-box" style="margin:12px 0 0">Your username:
+      <b id="username-preview" class="muted">appears when you enter your name</b><br>
+      <span class="small">Write it down: you log in with it and your password, for example to finish your application
+      later.</span></div>{% endif %}{% endfor %}
     <div class="helptext">At least 8 characters; not too common and not only numbers.</div>
     <p style="margin-top:18px"><button class="primary">{% if existing %}Save password{% else %}Create my account{% endif %}</button></p>
   </form>
 </div>
+{% if not username %}
+<script>
+  // The username the account will get (first letter of the first name + last name), asked from the server while the
+  // student types, so it is exactly the one they will get.
+  (() => {
+    const first = document.querySelector('[name=first_name]'), last = document.querySelector('[name=last_name]');
+    const out = document.getElementById('username-preview');
+    let timer;
+    async function update() {
+      const r = await fetch(`?preview=1&first=${encodeURIComponent(first.value)}&last=${encodeURIComponent(last.value)}`,
+                            {headers: {'Accept': 'application/json'}});
+      const name = r.ok ? (await r.json()).username : '';
+      out.textContent = name || 'appears when you enter your name';
+      out.classList.toggle('muted', !name);
+    }
+    [first, last].forEach(el => el.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(update, 300); }));
+    if (first.value || last.value) update();
+  })();
+</script>
+{% endif %}
 {% endblock %}

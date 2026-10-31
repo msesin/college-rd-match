@@ -1,4 +1,14 @@
-"""Student accounts: usernames, sign-up eligibility and one-time sign-up links. No AI involved."""
+"""Student accounts: usernames, sign-up eligibility, one-time sign-up links, and the public demo login. No AI.
+
+The public demo: one fictional sample student, with the password published in README.md. `create_sample_students`
+gives this student (and only this one) a login; `create_sample_students --demo-only` resets it every RESET_MINUTES
+from cron on the server: the application goes back to "not submitted", and everyone using the demo is logged out
+(setting the password again ends every open demo session). Since anyone can use it, the demo account:
+- never counts in other students' numbers ("UGS students applying"; no sample student does; students.py);
+- cannot upload or delete files;
+- never sends anything to the AI: it shows the saved AI results of its sample student (`run_matching --sample`);
+- sees only DEMO_COLLEGES (well-known colleges, not the organisation's whole list).
+"""
 
 import hashlib
 import os
@@ -8,7 +18,10 @@ import unicodedata
 from django.contrib.auth.models import User
 from django.core import signing
 
-from sources.crypto import decrypt, email_fingerprint, normalise_email
+from sources.students import decrypt, email_fingerprint, normalise_email
+
+
+# ---------------------------------------------------------------- sign-up
 
 TOKEN_SALT = "ugs-student-signup"
 TOKEN_MAX_AGE = 48 * 3600  # sign-up links work for 48 hours
@@ -51,6 +64,24 @@ def allowed_domains():
     return [d.strip().lower().lstrip("@") for d in os.environ.get("STUDENT_EMAIL_DOMAINS", "").split(",") if d.strip()]
 
 
+def tester_emails():
+    """Addresses outside STUDENT_EMAIL_DOMAINS that may still sign up, for testing (STUDENT_TESTER_EMAILS in .env,
+    comma-separated). Their accounts are students with the cohort "tester": they never count in other students'
+    numbers ("UGS students applying")."""
+    return {normalise_email(e) for e in os.environ.get("STUDENT_TESTER_EMAILS", "").split(",") if e.strip()}
+
+
+def is_tester(email):
+    return normalise_email(email) in tester_emails()
+
+
+def starts_over(email, student):
+    """A tester's link always makes a fresh account: their tester account (cohort "tester") is deleted when the link
+    is used, and they sign up again from the start. A student loaded by staff with a tester's address is never
+    deleted (their link resets the password, as for anyone)."""
+    return bool(student and student.cohort == "tester" and is_tester(email))
+
+
 def find_student(email):
     """The Student whose stored email matches, else None."""
     from colleges.models import StudentIdentity
@@ -60,9 +91,10 @@ def find_student(email):
 
 
 def domain_allowed(email):
-    """With STUDENT_EMAIL_DOMAINS set, only addresses in those domains may sign up (exact domain, no subdomains)."""
+    """With STUDENT_EMAIL_DOMAINS set, only addresses in those domains may sign up (exact domain, no subdomains),
+    and the tester addresses (STUDENT_TESTER_EMAILS)."""
     domains = allowed_domains()
-    return not domains or normalise_email(email).rsplit("@", 1)[-1] in domains
+    return not domains or normalise_email(email).rsplit("@", 1)[-1] in domains or is_tester(email)
 
 
 def eligible(email):
@@ -74,7 +106,7 @@ def eligible(email):
     student = find_student(email)
     if student:
         return student, True
-    return None, bool(allowed_domains())
+    return None, bool(allowed_domains()) or is_tester(email)
 
 
 def _password_state(student):
@@ -99,3 +131,37 @@ def read_token(token):
 def stored_name(student):
     identity = getattr(student, "identity", None)
     return decrypt(identity.name_encrypted) if identity else ""
+
+
+# ---------------------------------------------------------------- the public demo
+
+DEMO_USERNAME = "demo"
+DEMO_PASSWORD = "ugs-demo-2026"
+RESET_MINUTES = 10   # cron: */10 * * * *  (docs/deploy.md)
+DEMO_STUDENT = "Solomiya Solomiya"   # the fictional sample student behind the login
+# IPEDS UNITID: the 8 Ivy League colleges and 7 other well-known ones. Colleges missing from the database are skipped;
+# if none of them is there, the demo sees every college.
+DEMO_COLLEGES = {
+    217156: "Brown", 190150: "Columbia", 190415: "Cornell", 182670: "Dartmouth", 166027: "Harvard",
+    215062: "Penn", 186131: "Princeton", 130794: "Yale", 198419: "Duke", 166683: "MIT", 243744: "Stanford",
+    144050: "UChicago", 110404: "Caltech", 147767: "Northwestern", 162928: "Johns Hopkins",
+}
+
+
+def is_demo(student):
+    user = getattr(student, "user", None)
+    return bool(user and user.username == DEMO_USERNAME)
+
+
+def demo_college_ids():
+    """The demo colleges that are in the database (empty if none is)."""
+    from colleges.models import College
+
+    return set(College.objects.filter(unitid__in=DEMO_COLLEGES).values_list("unitid", flat=True))
+
+
+def visible_college_ids(student):
+    """The colleges this student may see and choose: None = all of them; the demo sees only DEMO_COLLEGES."""
+    if not is_demo(student):
+        return None
+    return demo_college_ids() or None

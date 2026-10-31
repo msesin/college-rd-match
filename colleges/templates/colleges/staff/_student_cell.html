@@ -1,0 +1,25 @@
+{% load dash l10n %}{% spaceless %}
+{% if col.kind == "s_choice" %}
+  {% with v=s|attr_of:col.fields.0 %}{% if v %}<span class="badge">{{ s|choice_label:col.fields.0 }}</span>{% else %}<span class="muted">—</span>{% endif %}{% endwith %}
+{% elif col.kind == "s_school" %}
+  {% if s.school_name %}<div>{{ s.school_name }}</div>{% else %}<span class="muted">—</span>{% endif %}
+  {% if s.curriculum %}<div class="small muted">{{ s.get_curriculum_display }}</div>{% endif %}
+{% elif col.kind == "s_tests" %}
+  <div>DET {% if s.det_score is not None %}<b>{{ s.det_score|unlocalize }}</b>{% else %}<span class="muted">—</span>{% endif %}</div>
+  <div>SAT {% if s.sat_score is not None %}<b>{{ s.sat_score|unlocalize }}</b>{% else %}<span class="muted">—</span>{% endif %}</div>
+{% elif col.kind == "s_grades" %}
+  {% if s.gpa is not None %}<div>GPA <b>{{ s.gpa }}</b>/4{% if s.gpa_weighted is not None %} · weighted {{ s.gpa_weighted }}{% if s.gpa_weighted_scale %}/{{ s.gpa_weighted_scale|floatformat:"-1" }}{% endif %}{% endif %}</div>
+  {% elif s.gpa_weighted is not None %}<div>Weighted GPA {{ s.gpa_weighted }}{% if s.gpa_weighted_scale %}/{{ s.gpa_weighted_scale|floatformat:"-1" }}{% endif %}</div>{% endif %}
+  {% if s.gpa_note %}<div class="small muted">{{ s.gpa_note|truncatechars:short }}</div>{% endif %}
+  {% if s.class_top_pct is not None %}<div class="small">Class rank: {{ s.class_top_pct|rank_text }}</div>{% endif %}
+  {% if s.subject_grades %}<div class="small" title="{{ s.subject_grades|grades_text }}"><b>Latest:</b> {{ s.subject_grades|grades_text|truncatechars:short }}</div>{% endif %}
+  {% if s.subject_grades_prev %}<div class="small" title="{{ s.subject_grades_prev|grades_text }}"><b>Year before:</b> {{ s.subject_grades_prev|grades_text|truncatechars:short }}</div>{% endif %}
+  {% if s.transcript_note %}<div class="small muted" title="{{ s.transcript_note }}">{{ s.transcript_note|truncatechars:short }}</div>{% endif %}
+  {% if not s.subject_grades and s.gpa is None %}<span class="muted">no grades</span>{% endif %}
+{% elif col.kind == "s_majors" %}
+  {% if s.major_1 %}<div>1. {{ s.major_1 }}</div>{% endif %}{% if s.major_2 %}<div>2. {{ s.major_2 }}</div>{% endif %}{% if s.major_3 %}<div>3. {{ s.major_3 }}</div>{% endif %}
+  {% if not s.major_1 and not s.major_2 and not s.major_3 %}<span class="muted">—</span>{% endif %}
+{% elif col.kind == "s_text" %}
+  {% with t=s|attr_of:col.fields.0 %}{% if t %}<span title="{{ t }}">{{ t|truncatechars:long }}</span>{% else %}<span class="muted">empty</span>{% endif %}{% endwith %}
+{% endif %}
+{% endspaceless %}

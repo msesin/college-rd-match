@@ -1,0 +1,124 @@
+{% extends "colleges/portal/base.html" %}
+{% load dash %}
+{% block title %}My colleges{% endblock %}
+{% block pagewidth %}wide{% endblock %}
+{% block content %}
+<h1>{% if name %}Hi, {{ name }}{% else %}Your colleges{% endif %}</h1>
+{% include "colleges/portal/_tabs.html" with active="colleges" %}
+
+{% if submitted_now %}<div class="notice">Thank you! Your application is submitted.</div>{% endif %}
+{% if updated_now %}<div class="notice">Your application is updated.</div>{% endif %}
+
+<p class="muted small">Claude read your whole application and rated each college. <b>Likelihood</b> is its estimate of your
+chance of getting in as an international student who needs full financial aid: high, medium or low. <b>UGS students
+applying</b> is how many UGS students have locked in a list with that college. Click a college's name for the details.</p>
+<div class="errors" id="list-error"{% if not error %} hidden{% endif %}>{{ error }}</div>
+
+<div id="colleges">{% include "colleges/portal/_colleges.html" %}</div>
+
+<dialog class="college" id="college-dialog" aria-labelledby="d-name"><div class="body">
+  <h3 id="d-name"></h3><div class="small muted" id="d-where"></div>
+  <p style="margin:14px 0 6px"><b>Likelihood:</b> <span id="d-lk" class="lk"></span></p>
+  <p id="d-comment" style="margin:6px 0"></p>
+  <p class="small" style="margin:10px 0 0"><b>UGS students applying:</b> <span id="d-applying"></span></p>
+  <div class="actions">
+    <button type="button" class="primary" id="d-add">Add to my list</button>
+    <button type="button" class="secondary" id="d-remove">Remove from my list</button>
+    <button type="button" class="secondary" id="d-close">Close</button>
+  </div>
+</div></dialog>
+<script>
+  (() => {
+    const box = document.getElementById('colleges'), errorBox = document.getElementById('list-error');
+    const dialog = document.getElementById('college-dialog'), $ = id => document.getElementById(id);
+    let state = "{{ state|escapejs }}", current = null, dragged = null;
+    const locked = () => !!box.querySelector('.board').dataset.locked;
+
+    function show(error) {
+      errorBox.textContent = error; errorBox.hidden = !error;
+      if (error) errorBox.scrollIntoView({block: 'center', behavior: 'smooth'});
+    }
+    // Send a change (move a college, lock, unlock) and draw the tables again from the answer.
+    async function post(url, data) {
+      if (!data.has('csrfmiddlewaretoken')) data.append('csrfmiddlewaretoken', box.querySelector('[name=csrfmiddlewaretoken]').value);
+      show('');
+      try {
+        const r = await fetch(url, {method: 'POST', body: data, headers: {'Accept': 'application/json'}});
+        const out = await r.json();
+        if (out.html !== undefined) box.innerHTML = out.html;
+        if (out.state) state = out.state;
+        if (!out.ok) show(out.error || 'Something went wrong. Please reload the page.');
+      } catch (e) { show('Something went wrong. Please reload the page.'); }
+    }
+    function move(item, action) {
+      const data = new FormData();
+      data.append('action', action); data.append('college', item.dataset.college); data.append('other', item.dataset.other);
+      return post("{% url 'portal_list_change' %}", data);
+    }
+
+    // The buttons in the tables (small forms, so they work without JavaScript too).
+    // getAttribute: form.action would be the input named "action", not the URL.
+    box.addEventListener('submit', e => {
+      const form = e.target;
+      if (!form.matches('.listform, .lockform')) return;
+      e.preventDefault();
+      form.querySelectorAll('button').forEach(b => b.disabled = true);
+      post(form.getAttribute('action'), new FormData(form));
+    });
+
+    // A college's window: likelihood, comment, UGS students applying, and the move button.
+    box.addEventListener('click', e => {
+      const open = e.target.closest('[data-open]');
+      if (!open) return;
+      current = open.closest('[data-item]');
+      const d = current.dataset;
+      $('d-name').textContent = d.name; $('d-where').textContent = d.where;
+      $('d-lk').textContent = d.label || 'Not rated yet'; $('d-lk').className = 'lk ' + (d.likelihood || 'none');
+      $('d-comment').textContent = d.comment || '';
+      $('d-applying').textContent = d.applying;
+      $('d-add').hidden = locked() || !!d.mine; $('d-remove').hidden = locked() || !d.mine;
+      dialog.showModal();
+    });
+    $('d-close').addEventListener('click', () => dialog.close());
+    $('d-add').addEventListener('click', () => { dialog.close(); move(current, 'add'); });
+    $('d-remove').addEventListener('click', () => { dialog.close(); move(current, 'remove'); });
+
+    // Drag a college from one table to the other.
+    const zoneFor = e => { const z = e.target.closest('[data-drop]'); return z && dragged && (z.dataset.drop === 'add') !== !!dragged.dataset.mine ? z : null; };
+    box.addEventListener('dragstart', e => {
+      dragged = e.target.closest('[data-item]');
+      if (!dragged) return;
+      dragged.classList.add('dragging');
+      e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', dragged.dataset.name);
+    });
+    box.addEventListener('dragend', () => {
+      if (dragged) dragged.classList.remove('dragging');
+      dragged = null; box.querySelectorAll('.drop-target').forEach(z => z.classList.remove('drop-target'));
+    });
+    box.addEventListener('dragover', e => { const z = zoneFor(e); if (z) { e.preventDefault(); z.classList.add('drop-target'); } });
+    box.addEventListener('dragleave', e => {
+      const z = e.target.closest('[data-drop]');
+      if (z && !z.contains(e.relatedTarget)) z.classList.remove('drop-target');
+    });
+    box.addEventListener('drop', e => {
+      const z = zoneFor(e);
+      if (!z) return;
+      e.preventDefault();
+      const item = dragged;
+      box.querySelectorAll('.drop-target').forEach(x => x.classList.remove('drop-target'));
+      move(item, z.dataset.drop);
+    });
+
+    // Live: the AI's results arriving, other students locking in their lists. Check every 15 seconds.
+    setInterval(async () => {
+      if (document.hidden || dialog.open || dragged) return;
+      try {
+        const r = await fetch("{% url 'portal_colleges_state' %}", {headers: {'Accept': 'application/json'}});
+        if (!r.ok || (await r.json()).state === state) return;
+        const out = await (await fetch("{% url 'portal_colleges' %}?fragment=1", {headers: {'Accept': 'application/json'}})).json();
+        box.innerHTML = out.html; state = out.state;
+      } catch (e) {}
+    }, 15000);
+  })();
+</script>
+{% endblock %}

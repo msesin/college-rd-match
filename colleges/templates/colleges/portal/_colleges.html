@@ -1,0 +1,49 @@
+{% load dash %}{% demo_user as is_demo %}
+{% if newest.status == "pending" %}
+<div class="notice pending"><div class="spinner"></div><div>Claude is reviewing your {% if shown %}updated {% endif %}application
+against every college{% if shown %}; until it is done, you see your previous results{% endif %}. This takes a minute or two:
+you can leave this page, and your results will be here when you come back.</div></div>
+{% elif newest.status == "failed" %}
+<div class="errors">We could not prepare your {% if shown %}updated {% endif %}results this time.
+<form method="post" action="{% url 'portal_retry' %}" style="display:inline">{% csrf_token %}<button class="secondary small-btn">Try again</button></form></div>
+{% elif not shown %}
+<div class="notice">{% if is_demo %}The demo's results are not ready yet. Please try again later.{% else %}Your application
+is submitted. Your likelihood ratings will appear here once UGS college counseling turns on the AI review.{% endif %}</div>
+{% endif %}
+{% if overview %}<section class="card" style="padding:14px 16px">
+  <h2>Your application at a glance</h2>
+  <p style="margin:0">{{ overview }}</p>
+</section>{% endif %}
+<div class="board" data-locked="{% if locked %}1{% endif %}">
+  <section class="card" style="padding:14px 16px">
+    <h2>Your colleges <span class="muted small" style="font-weight:400">({{ mine|length }}{% if mine|length < n_recommended %}; UGS college counseling recommends {{ n_recommended }}{% endif %}; at most {{ n_choices }})</span></h2>
+    {% if not locked %}<p class="small muted" style="margin:0 0 8px">Move colleges between your list and "Consider these" with the buttons, or drag them from one to the other.</p>{% endif %}
+    <div class="tablewrap" data-drop="add"><table class="results mylist">
+      <thead><tr><th>College</th><th>Likelihood</th><th>Comments on fit and likelihood</th><th class="center">UGS students applying</th>{% if not locked %}<th></th>{% endif %}</tr></thead>
+      <tbody>{% for x in mine %}<tr {% include "colleges/portal/_item_attrs.html" %}>
+        <td style="min-width:150px"><button type="button" class="linklike" data-open>{{ x.name }}</button><div class="small muted">{{ x.where }}</div></td>
+        <td>{% if x.likelihood %}<span class="lk {{ x.likelihood }}">{{ x.label }}</span>{% else %}<span class="lk none" title="Not rated yet">{% if newest.status == "pending" %}…{% else %}—{% endif %}</span>{% endif %}</td>
+        <td class="small">{{ x.comment }}</td>
+        <td class="center">{{ x.applying }}</td>
+        {% if not locked %}<td>{% include "colleges/portal/_move.html" with action="remove" %}</td>{% endif %}
+      </tr>{% empty %}<tr><td colspan="5" class="muted">No colleges yet: add some from "Consider these".</td></tr>{% endfor %}</tbody>
+    </table></div>
+    {% if locked %}
+    <div class="lockbar locked"><span>✓ Locked in on {{ student.choices_locked_at|date:"F j" }}: UGS college counseling sees that you
+    are applying to these {{ mine|length }} college{{ mine|length|pluralize }}.</span>
+    <form method="post" action="{% url 'portal_lock' %}" class="lockform">{% csrf_token %}<input type="hidden" name="action" value="unlock"><button class="secondary">Unlock to edit</button></form></div>
+    {% else %}
+    <div class="lockbar"><span class="small muted">Done choosing? Lock in your list to tell UGS college counseling that you are
+    applying to these colleges. You can unlock it and change it at any time.</span>
+    <form method="post" action="{% url 'portal_lock' %}" class="lockform">{% csrf_token %}<input type="hidden" name="action" value="lock"><button class="primary"{% if not mine %} disabled{% endif %}>Lock in your choices</button></form></div>
+    {% endif %}
+  </section>
+  <aside class="card" style="padding:14px 16px" data-drop="remove">
+    <h2>Consider these</h2>
+    <div class="small muted">Your {{ n_consider }} best chances among the colleges not on your list, from the highest
+    likelihood to the lowest. Click a college for the details.</div>
+    {% if consider %}<ol class="consider">{% for x in consider %}<li {% include "colleges/portal/_item_attrs.html" %}><button type="button" class="linklike" data-open>{{ x.name }} ({{ x.letter }})</button>{% if not locked %}{% include "colleges/portal/_move.html" with action="add" %}{% endif %}</li>{% endfor %}</ol>
+    {% elif shown %}<p class="small muted">Every college we would recommend is on your list.</p>
+    {% else %}<p class="small muted">Shows up when Claude has reviewed your application.</p>{% endif %}
+  </aside>
+</div>

@@ -87,11 +87,12 @@ DJANGO_ALLOWED_HOSTS=dashboard.example.com
 DJANGO_CSRF_TRUSTED_ORIGINS=https://dashboard.example.com
 STUDENT_EMAIL_DOMAINS=<your organisation's email domain, e.g. yourorg.org: anyone with an address there can sign
 up, and only them; without it, only students whose email was added in the admin can>
-GEMINI_API_KEY=<same as on your laptop>
-GEMINI_MODEL=<same as on your laptop>
-GEMINI_MODEL_PRO=gemini-3.1-pro-preview
-ALLOW_STUDENT_DATA_TO_GEMINI=<1 only with a paid-tier key whose terms do not use inputs for training>
-LLM_RPM=15
+STUDENT_TESTER_EMAILS=<optional: addresses outside that domain that may sign up to test; they never count in "applying">
+CLAUDE_API_KEY=<same as on your laptop, from console.anthropic.com>
+CLAUDE_MODEL=claude-haiku-5-5
+ALLOW_STUDENT_DATA_TO_AI=<1 to send real students' answers and transcripts to Claude; 0 sends only the samples>
+COUNSELING_EMAIL=<optional: who gets an email when a student locks in their college list>
+LLM_RPM=50
 ```
 Then:
 ```bash
@@ -108,6 +109,7 @@ sudo cp deploy/ugs.service /etc/systemd/system/ugs.service      # edit User and 
 sudo systemctl daemon-reload && sudo systemctl enable --now ugs
 sudo systemctl status ugs --no-pager                            # should say active (running)
 curl -I http://127.0.0.1:8001/admin/login/                      # should say 200
+curl http://127.0.0.1:8001/health/                              # should say ok
 ```
 
 ## 6. Put HTTPS in front
@@ -129,14 +131,17 @@ Range empty) in the subnet's Security List or in a network security group on the
 - In `.env` add `DJANGO_HSTS_SECONDS=3600`, restart (`sudo systemctl restart ugs`); once everything works for a few
   days, raise it to `31536000`.
 - Add other admins as in the login guide: Users, Add user, tick **Staff status**, no permissions.
-- Daily backups: `crontab -e`, add `30 3 * * * /home/<user>/ugs-rd-matching/deploy/backup.sh`. Backups go to
+- Daily backups: `crontab -e`, add `33 3 * * * /home/<user>/ugs-rd-matching/deploy/backup.sh` (not on a 10-minute mark, when the demo resets). Backups go to
   `~/ugs-backups` on the same machine, so also copy them off it now and then (`scp` to your laptop).
+- Error alerts to Telegram (a crashed page, a failed AI evaluation, the site or server down, a failed backup):
+  [docs/alerts.md](alerts.md) walks through the bot, healthchecks.io and the cron lines.
 - Oracle can reclaim idle Always Free instances. Keep the backups somewhere else too.
 - After every change to `.env`, restart the site (`sudo systemctl restart ugs`): Django reads `.env` only when it
-  starts. Staff pages show a yellow warning while a change is not in use yet, or while Gemini is off for real students.
+  starts. Staff pages show a yellow warning while a change is not in use yet, or while the AI is off for real students.
 - Public demo login (`demo`, password in README.md): run `create_sample_students` once, then reset it every 10 minutes so
   visitors' changes do not last: `crontab -e`, add
-  `*/10 * * * * cd /home/<user>/ugs-rd-matching && .venv/bin/python manage.py create_sample_students --demo-only > /dev/null`.
+  `*/10 * * * * cd /home/<user>/ugs-rd-matching && .venv/bin/python manage.py create_sample_students --demo-only > data/demo_reset.log 2>&1`
+  (with alerts, the longer line in docs/alerts.md).
   To turn the demo off: `create_sample_students --delete` (removes all sample students and the demo login).
 
 ## After go-live: the server is the master copy
@@ -146,7 +151,9 @@ Admins edit the dashboard on the server, so **the server's database is now the r
 
 ```bash
 cd ~/ugs-rd-matching
-.venv/bin/python manage.py build_profiles
+.venv/bin/python manage.py import_ugs_history --file "data/<your results file>.xlsx"
+.venv/bin/python manage.py generate_college_answers --missing   # vibes for colleges added to the list
+.venv/bin/python manage.py run_matching --sample                # the demo's saved AI results (about $0.08)
 ```
 
 ## Updating the code later

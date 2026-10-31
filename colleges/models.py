@@ -1,14 +1,12 @@
-"""College-side data model.
+"""Data model.
 
-Three tables, deliberately source-agnostic so the schema can keep evolving:
-
-- College: one row per college in scope, keyed by IPEDS UNITID.
-- SourceRecord: one raw item fetched from a source (a CDS file, one IPEDS
-  endpoint response, one HubSpot company or note). Keeps the raw text/JSON
-  so parsing can be redone when the schema changes.
-- Fact: one structured value parsed from a SourceRecord. Facts are tagged with
-  their source, so the dashboard can filter by CDS / IPEDS / HubSpot / any
-  future source without schema changes.
+- College: one row per college on UGS's list, keyed by IPEDS UNITID.
+- CollegeProfile: what the AI is told about a college: its vibe (what it looks for in a student) and UGS's admissions
+  results there. FieldHistory records where each value came from.
+- SourceRecord: one raw item from a source, stored as fetched (UGS's admissions results sheet), so it can be read
+  again when the schema changes.
+- Student, with an encrypted identity, transcript files and college choices; AIMatch and CollegeRating: the AI's
+  evaluation of the student against every college (sources/ai_match.py).
 """
 
 from django.db import models
@@ -21,11 +19,6 @@ class College(models.Model):
     city = models.CharField(max_length=100, blank=True)
     state = models.CharField(max_length=2, blank=True)
     website = models.CharField(max_length=200, blank=True)
-    has_cds = models.BooleanField(null=True, help_text="From the team's list: does the college publish a CDS?")
-    latest_cds_year = models.CharField(
-        max_length=16, blank=True, help_text="Set only for colleges that stopped publishing a CDS"
-    )
-    hubspot_company_ids = models.JSONField(default=list, blank=True)
     notes = models.TextField(blank=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -39,24 +32,22 @@ class College(models.Model):
 class SourceRecord(models.Model):
     """One raw item from a source, stored as fetched."""
 
-    source = models.CharField(max_length=32, db_index=True, help_text="cds, ipeds, hubspot, ...")
-    kind = models.CharField(max_length=64, db_index=True, help_text="e.g. cds_document, ipeds_endpoint, hubspot_note")
-    external_id = models.CharField(max_length=255, help_text="Stable ID within the source (file name, endpoint/year, HubSpot ID)")
+    source = models.CharField(max_length=32, db_index=True, help_text="ugs, ...")
+    kind = models.CharField(max_length=64, db_index=True, help_text="e.g. ugs_admissions_results")
+    external_id = models.CharField(max_length=255, help_text="Stable ID within the source")
     college = models.ForeignKey(
         College, null=True, blank=True, on_delete=models.CASCADE, related_name="records",
-        help_text="Empty when the record could not be matched to a college yet",
+        help_text="Empty when the record is not about one college",
     )
     title = models.CharField(max_length=300, blank=True)
     period = models.CharField(max_length=16, blank=True, help_text="Data year, e.g. 2025-26 or 2024")
-    is_primary = models.BooleanField(
-        default=True, help_text="False for secondary documents, e.g. Columbia General Studies CDS"
-    )
+    is_primary = models.BooleanField(default=True)
     file_path = models.CharField(max_length=500, blank=True, help_text="Path relative to data/")
     checksum = models.CharField(max_length=64, blank=True)
     raw_text = models.TextField(blank=True)
     raw_json = models.JSONField(null=True, blank=True)
     parse_method = models.CharField(max_length=32, blank=True)
-    parse_status = models.CharField(max_length=32, blank=True, help_text="ok, partial, needs_ocr, failed")
+    parse_status = models.CharField(max_length=32, blank=True, help_text="ok, partial, failed")
     parse_log = models.TextField(blank=True)
     fetched_at = models.DateTimeField()
     updated_at = models.DateTimeField(auto_now=True)
@@ -71,59 +62,14 @@ class SourceRecord(models.Model):
         return f"{self.source}: {self.title or self.external_id}"
 
 
-class Fact(models.Model):
-    """One structured value about a college, traced back to its raw record."""
-
-    METHOD_MANUAL = "manual"
-
-    college = models.ForeignKey(College, on_delete=models.CASCADE, related_name="facts")
-    record = models.ForeignKey(SourceRecord, on_delete=models.CASCADE, related_name="facts")
-    source = models.CharField(max_length=32, db_index=True)
-    section = models.CharField(max_length=64, db_index=True, help_text="CDS section (C1, C7) or IPEDS endpoint")
-    key = models.CharField(max_length=200, db_index=True, help_text="Canonical field key, e.g. AP_ADMT_INTL_1ST_N")
-    label = models.CharField(max_length=500)
-    value_num = models.FloatField(null=True, blank=True)
-    value_text = models.TextField(blank=True, help_text="Value as written in the source")
-    period = models.CharField(max_length=16, blank=True)
-    method = models.CharField(
-        max_length=32, help_text="How the value was obtained: xlsx, pdf_form, pdf_text, api, manual"
-    )
-    needs_review = models.BooleanField(default=False)
-    review_note = models.CharField(max_length=300, blank=True)
-    updated_at = models.DateTimeField(auto_now=True)
-
-    class Meta:
-        constraints = [
-            models.UniqueConstraint(fields=["record", "key"], name="unique_fact_per_record"),
-        ]
-        indexes = [models.Index(fields=["college", "source", "section"])]
-        ordering = ["source", "section", "key"]
-
-    def __str__(self):
-        return f"{self.college_id} {self.key}={self.display_value}"
-
-    @property
-    def display_value(self):
-        if self.value_num is not None:
-            return f"{self.value_num:,.2f}".rstrip("0").rstrip(".")
-        return self.value_text
-
-
 # ---------------------------------------------------------------- college profile (dashboard)
 #
-# The college side of the future matching algorithm: one row per college, one
-# column per item (1NF). Values are filled by import commands and can be edited
-# on the dashboard. FieldHistory records where every value came from.
+# What the AI is told about each college, besides its name: the vibe and UGS's results there. Values are filled by
+# commands (generate_college_answers, import_ugs_history) and can be edited on the dashboard; FieldHistory records
+# where every value came from, and imports never overwrite an edit.
 
 
 class CollegeProfile(models.Model):
-    TEST_POLICY_CHOICES = [
-        ("required", "Required"),
-        ("preferred", "Strongly preferred"),
-        ("optional", "Optional"),
-        ("blind", "Test-blind"),
-        ("unknown", "Unknown"),
-    ]
     APIB_CHOICES = [
         ("strong_preference", "Strong preference for IB/AP"),
         ("some_preference", "Some preference for IB/AP"),
@@ -135,87 +81,32 @@ class CollegeProfile(models.Model):
         ("holistic", "Holistic (impact, activism fine)"),
     ]
 
-    STUDENT_BODY_CHOICES = [("coed", "Co-ed"), ("women", "Women's college"), ("men", "Men's college")]
-
     college = models.OneToOneField(College, primary_key=True, on_delete=models.CASCADE, related_name="profile")
 
-    student_body = models.CharField("Student body", max_length=8, choices=STUDENT_BODY_CHOICES, blank=True)
-
-    det_minimum = models.PositiveSmallIntegerField("DET minimum", null=True, blank=True)
-    det_recommended = models.PositiveSmallIntegerField("DET recommended", null=True, blank=True)
-    det_note = models.TextField("DET note", blank=True)
-
-    sat_median = models.PositiveSmallIntegerField("SAT median", null=True, blank=True)
-    sat_p25 = models.PositiveSmallIntegerField("SAT 25th percentile", null=True, blank=True,
-                                               help_text="Enrolled first-years (CDS C9; IPEDS sections summed if no CDS)")
-    sat_p75 = models.PositiveSmallIntegerField("SAT 75th percentile", null=True, blank=True)
-    sat_p30 = models.PositiveSmallIntegerField(
-        "SAT red-flag line (30th percentile)", null=True, blank=True,
-        help_text="Below this: bottom 30%. Estimated from the 25th, 50th and 75th percentiles")
-    sat_p70 = models.PositiveSmallIntegerField(
-        "SAT safety line (70th percentile)", null=True, blank=True,
-        help_text="From this score up: top 30%. Estimated from the 25th, 50th and 75th percentiles")
-    sat_minimum = models.PositiveSmallIntegerField("SAT minimum", null=True, blank=True,
-                                                   help_text="Only if the college publishes a minimum SAT")
-    test_policy = models.CharField("Test policy", max_length=16, choices=TEST_POLICY_CHOICES, blank=True)
-    sat_note = models.TextField("SAT note", blank=True)
-
-    gpa_average = models.DecimalField("Average HS GPA", max_digits=4, decimal_places=2, null=True, blank=True)
-    gpa_note = models.TextField("GPA note", blank=True)
-
-    top10_pct = models.FloatField("% in top 10% of class", null=True, blank=True)
-    gpa_375_pct = models.FloatField("% with GPA 3.75+", null=True, blank=True)
-
-    FULL_RIDES_SCOPE_CHOICES = [("intl", "International students only"), ("all", "All students (US and international)")]
-    full_rides = models.CharField(
-        "Full rides", max_length=120, blank=True,
-        help_text="As published: a number (\"25 / year\") or a share (\"30% of all undergraduates\"). Empty when no "
-                  "reliable source gives one")
-    full_rides_scope = models.CharField("Full rides: who is counted", max_length=8, choices=FULL_RIDES_SCOPE_CHOICES,
-                                        blank=True)
-    full_rides_url = models.URLField("Full rides: source link", max_length=500, blank=True)
-    full_rides_note = models.TextField("Full rides note", blank=True)
-
-    intl_aid_total = models.PositiveIntegerField(
-        "International aid per year ($)", null=True, blank=True,
-        help_text="Institutional aid to all international undergraduates in one year (CDS H6)")
-    intl_aid_students = models.PositiveIntegerField("International students on aid", null=True, blank=True)
-    intl_aid_note = models.TextField("International aid note", blank=True)
-
+    vibe = models.TextField("College vibe", blank=True,
+                            help_text="What the college looks for in a student (100 words or less)")
     ugs_admits = models.JSONField("UGS admits by year", default=dict, blank=True,
                                   help_text="{year: UGS students admitted}, from UGS's admissions results")
-    ugs_capacity = models.PositiveSmallIntegerField(
-        "UGS capacity per year", null=True, blank=True,
-        help_text="How many UGS students the college usually admits a year (average of the last 3 years, at least 1)")
+
+    # For counselors only: shown on the dashboard, never sent to the AI that matches students.
+    apib_preference = models.CharField("AP/IB preference", max_length=24, choices=APIB_CHOICES, blank=True)
+    apib_rationale = models.TextField("AP/IB rationale", blank=True)
+    olympiad_preference = models.CharField("Olympiad/research preference", max_length=24, choices=OLYMPIAD_CHOICES,
+                                           blank=True)
+    olympiad_rationale = models.TextField("Olympiad/research rationale", blank=True)
+    hubspot_feedback = models.TextField(
+        "HubSpot feedback", blank=True,
+        help_text="The model's fact-check of the HubSpot notes: which claims hold up, which don't, and why")
+
+    updated_at = models.DateTimeField(auto_now=True)
 
     @property
     def ugs_record(self):
         """UGS's track record here: {"total": students since the first year, "since": first year, "latest": the latest
-        year one went}, from UGS's results (shown to students instead of an average)."""
+        year one went}, from UGS's results."""
         admits = self.ugs_admits or {}
         return {"total": sum(admits.values()), "since": min(admits) if admits else None,
                 "latest": max((y for y, n in admits.items() if n), default=None)}
-
-    @property
-    def ugs_admits_avg(self):
-        """Average UGS students a year over every year in UGS's results (None before the import)."""
-        from sources.ugs_history import average
-
-        return average(self.ugs_admits or {})
-
-    apib_preference = models.CharField("AP/IB preference", max_length=24, choices=APIB_CHOICES, blank=True)
-    apib_rationale = models.TextField("AP/IB rationale", blank=True)
-    olympiad_preference = models.CharField("Olympiad/research preference", max_length=24, choices=OLYMPIAD_CHOICES, blank=True)
-    olympiad_rationale = models.TextField("Olympiad/research rationale", blank=True)
-
-    vibe = models.TextField("College vibe", blank=True)
-    hubspot_feedback = models.TextField(
-        "HubSpot feedback", blank=True,
-        help_text="The model's fact-check of the HubSpot notes: which claims hold up, which don't, and why",
-    )
-
-
-    updated_at = models.DateTimeField(auto_now=True)
 
     def __str__(self):
         return f"Profile: {self.college}"
@@ -233,8 +124,8 @@ class FieldHistory(models.Model):
     college = models.ForeignKey(College, on_delete=models.CASCADE, related_name="field_history")
     field = models.CharField(max_length=64, db_index=True)
     value = models.TextField(blank=True)
-    source = models.CharField(max_length=32, help_text="cds, ipeds, hubspot, official_site, ai, manual")
-    detail = models.TextField(blank=True, help_text="Which document, URL, model or person")
+    source = models.CharField(max_length=32, help_text="ai, ugs, manual")
+    detail = models.TextField(blank=True, help_text="Which document, model or person")
     user = models.CharField(max_length=150, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -244,28 +135,6 @@ class FieldHistory(models.Model):
 
     def __str__(self):
         return f"{self.college_id}.{self.field} <- {self.source}"
-
-
-class Program(models.Model):
-    """One strong academic program at a college (up to ~20 per college)."""
-
-    college = models.ForeignKey(College, on_delete=models.CASCADE, related_name="programs")
-    position = models.PositiveSmallIntegerField(help_text="1 = strongest at this college")
-    name = models.CharField(max_length=200)
-    ranking = models.CharField(max_length=300, blank=True, help_text='e.g. "#4 Best Colleges for Economics in America"')
-    rank_value = models.PositiveIntegerField(null=True, blank=True, help_text="Numeric rank, if any")
-    graduates = models.PositiveIntegerField(null=True, blank=True, help_text="Bachelor's degrees awarded (IPEDS)")
-    source = models.CharField(max_length=32, help_text="niche, ipeds, manual")
-    source_url = models.URLField(max_length=500, blank=True)
-    updated_by = models.CharField(max_length=150, blank=True)
-    updated_at = models.DateTimeField(auto_now=True)
-
-    class Meta:
-        ordering = ["college__name", "source", "position"]
-        constraints = [models.UniqueConstraint(fields=["college", "source", "name"], name="unique_program_per_source")]
-
-    def __str__(self):
-        return f"{self.college_id} #{self.position} {self.name}"
 
 
 class ColumnSetting(models.Model):
@@ -285,13 +154,11 @@ class ColumnSetting(models.Model):
 
 
 class AIAnswer(models.Model):
-    """Raw record of one model call that produced a profile value."""
+    """Raw record of one model call that wrote a college's vibe (generate_college_answers)."""
 
     college = models.ForeignKey(College, on_delete=models.CASCADE, related_name="ai_answers")
-    question = models.CharField(max_length=32, help_text="vibe, apib, olympiad")
+    question = models.CharField(max_length=32, help_text="vibe")
     prompt = models.TextField()
-    context_sent = models.TextField(blank=True, help_text="HubSpot text included in the prompt, after name filtering")
-    notes_used = models.PositiveSmallIntegerField(default=0)
     model = models.CharField(max_length=64)
     response = models.JSONField()
     created_at = models.DateTimeField(auto_now_add=True)
@@ -304,8 +171,7 @@ class AIAnswer(models.Model):
 #
 # Privacy design: a student is known everywhere by a random code.
 # Names and emails live only in StudentIdentity, encrypted with STUDENT_DATA_KEY.
-# Anything sent to an AI model is built from Student (code, attributes, notes), never
-# from StudentIdentity.
+# Anything sent to an AI model is built from Student (sources/students.for_ai), never from StudentIdentity.
 
 
 def new_student_code():
@@ -321,25 +187,30 @@ def new_student_code():
 class Student(models.Model):
     """One applicant. `user` is their login (created when they register with their email)."""
 
-    PRONOUN_CHOICES = [("she", "she/her"), ("he", "he/him"), ("they", "they/them"), ("she_they", "she/they"),
-                       ("he_they", "he/they"), ("other", "Other")]
-    CURRICULUM_CHOICES = [("no", "No"), ("ib", "IB"), ("ap", "AP"), ("alevels", "A-levels")]
-    ACADEMIC_TIER_CHOICES = [("very_strong", "Very strong"), ("strong", "Strong"), ("moderate", "Moderate")]
-    SCHOOL_TYPE_CHOICES = [("english", "English curriculum (IB, AP, A-levels)"), ("top_ua", "Top Ukrainian school"),
-                           ("regular_ua", "Regular Ukrainian school")]
-    LEVEL_CHOICES = [("high", "High"), ("medium", "Medium"), ("low", "Low")]
+    GENDER_CHOICES = [("female", "Female"), ("male", "Male"), ("other", "Other")]
+    CURRICULUM_CHOICES = [("no", "Ukrainian national curriculum"), ("ap", "US high school"), ("ib", "IB"),
+                          ("alevels", "A-levels"), ("other", "Another system")]
 
     code = models.CharField(max_length=12, unique=True, default=new_student_code, editable=False)
     cohort = models.CharField(max_length=16, blank=True, help_text="Application year, e.g. 2024-25")
     user = models.OneToOneField("auth.User", null=True, blank=True, on_delete=models.SET_NULL, related_name="student")
-    submitted_at = models.DateTimeField(null=True, blank=True, help_text="When the student submitted the form")
+    submitted_at = models.DateTimeField(null=True, blank=True, help_text="When the student first submitted the form")
+    choices_locked_at = models.DateTimeField(
+        "Choices locked in", null=True, blank=True,
+        help_text="When the student locked in their college list (they are applying there); empty while they edit it")
 
-    # Student-side counterparts of the college dashboard columns.
-    pronouns = models.CharField("Pronouns", max_length=8, choices=PRONOUN_CHOICES, blank=True,
-                                help_text="he/him students are not matched with women's colleges")
+    # The application form's answers.
+    gender = models.CharField("Gender", max_length=8, choices=GENDER_CHOICES, blank=True)
     det_score = models.PositiveSmallIntegerField("DET score", null=True, blank=True)
     sat_score = models.PositiveSmallIntegerField("SAT score", null=True, blank=True)
-    gpa = models.DecimalField("GPA (4.0 scale)", max_digits=4, decimal_places=2, null=True, blank=True)
+    gpa = models.DecimalField("GPA (4.0 scale)", max_digits=4, decimal_places=2, null=True, blank=True,
+                              help_text="Unweighted, on a 4.0 scale")
+    gpa_weighted = models.DecimalField("Weighted GPA", max_digits=6, decimal_places=2, null=True, blank=True,
+                                       help_text="The GPA as the school reports it, on its own scale (any bonus for "
+                                                 "Honors, Advanced, AP or IB courses included), e.g. 4.6 or 100.8")
+    gpa_weighted_scale = models.DecimalField("Weighted GPA out of", max_digits=6, decimal_places=2, null=True,
+                                             blank=True, help_text="The scale it is on, e.g. 5.0, 4.0 or 100 (a "
+                                                                   "weighted GPA can be above it)")
     gpa_note = models.CharField("GPA note", max_length=300, blank=True,
                                 help_text="e.g. original grade and scale: 11.4 / 12 (Ukrainian)")
     class_top_pct = models.FloatField("Class rank: top %", null=True, blank=True,
@@ -347,31 +218,23 @@ class Student(models.Model):
     transcript_note = models.TextField("Transcript note", blank=True)
     subject_grades = models.JSONField(
         "Grades by subject (latest year)", default=dict, blank=True,
-        help_text="Latest grade per subject on the school's own scale: Ukrainian 1-12, IB 1-7 (plus "
-                  "'Core (TOK/EE)': 0-3), A-levels A*-E, US letter grades (AP courses start with 'AP')")
+        help_text="Latest year's grades per subject (the current year, in progress, if it has started): by semester, "
+                  "trimester or quarter, and the year grade (any may be missing), with the course's level (Honors, "
+                  "AP...) if given, on the school's own scale: Ukrainian 1-12, IB 1-7 (plus 'Core (TOK/EE)': 0-3), "
+                  "A-levels A*-E, US letter grades or percents, or another")
     subject_grades_prev = models.JSONField(
         "Grades by subject (previous year)", default=dict, blank=True,
-        help_text="The year before, on the same scale. Both years count for the GPA and coursework levels.")
+        help_text="The year before, on the same scale.")
     major_1 = models.CharField("Intended major 1", max_length=100, blank=True)
     major_2 = models.CharField("Intended major 2", max_length=100, blank=True)
     major_3 = models.CharField("Intended major 3", max_length=100, blank=True)
-    curriculum = models.CharField("AP/IB", max_length=8, choices=CURRICULUM_CHOICES, blank=True)
+    curriculum = models.CharField("School system", max_length=8, choices=CURRICULUM_CHOICES, blank=True)
     school_name = models.CharField("School", max_length=200, blank=True, help_text="School name and city")
-    school_type = models.CharField("School type", max_length=12, choices=SCHOOL_TYPE_CHOICES, blank=True,
-                                   help_text="Set by Gemini from the school's name; can be changed by hand")
-    academic_tier = models.CharField("Talent/ability", max_length=12, choices=ACADEMIC_TIER_CHOICES, blank=True,
-                                     help_text="Set by Gemini from the achievements and activities; can be changed by hand")
     academic_note = models.TextField("Awards, olympiads and research", blank=True,
                                      help_text="The student's achievements")
     activities = models.TextField("Activities", blank=True, help_text="Extracurricular activities and volunteering")
-    ec_level = models.CharField("Extracurricular activities", max_length=8, choices=LEVEL_CHOICES, blank=True,
-                                help_text="Set by Gemini from the activities; can be changed by hand")
-    volunteer_level = models.CharField("Volunteer work", max_length=8, choices=LEVEL_CHOICES, blank=True,
-                                       help_text="Set by Gemini from the activities; can be changed by hand")
     work_experience = models.TextField("Work experience", blank=True,
                                        help_text="Jobs, a family business, caring for family members")
-    work_level = models.CharField("Work experience level", max_length=8, choices=LEVEL_CHOICES, blank=True,
-                                  help_text="Set by Gemini from the work experience; can be changed by hand")
     self_summary = models.TextField("Student vibe", blank=True,
                                     help_text="How the student describes themselves (300 words or less)")
     attributes = models.JSONField(default=dict, blank=True,
@@ -411,9 +274,7 @@ class StudentFile(models.Model):
     sha256 = models.CharField(max_length=64, blank=True)
     added_at = models.DateTimeField(auto_now_add=True)
     ocr = models.JSONField("Transcript reading", default=dict, blank=True,
-                           help_text="What the OCR pipeline read (sources/ocr.py): models used, confidence, grades")
-    needs_verification = models.BooleanField(
-        default=False, help_text="The OCR was not confident enough: a counselor should check the grades by hand")
+                           help_text="What the AI read from the file (sources/transcripts.py): model, grades by year")
 
     class Meta:
         ordering = ["student", "original_name"]
@@ -422,74 +283,97 @@ class StudentFile(models.Model):
         return f"{self.student_id}: {self.original_name or self.file_path}"
 
 
-
 class CollegeChoice(models.Model):
-    """One of a student's 12 preferred colleges, with their reason."""
+    """One college on a student's list: a college on UGS's list, or one the student typed in ("Other")."""
 
     student = models.ForeignKey(Student, on_delete=models.CASCADE, related_name="choices")
-    college = models.ForeignKey(College, on_delete=models.CASCADE, related_name="student_choices")
+    college = models.ForeignKey(College, null=True, blank=True, on_delete=models.CASCADE, related_name="student_choices")
+    other_name = models.CharField("College typed in", max_length=200, blank=True,
+                                  help_text="A college the student typed in because it is not on UGS's list")
     rank = models.PositiveSmallIntegerField(help_text="1 = first choice")
-    blurb = models.TextField(blank=True, help_text="Why the student thinks it is a good fit")
 
     class Meta:
         ordering = ["student", "rank"]
         constraints = [
-            models.UniqueConstraint(fields=["student", "college"], name="one_choice_per_college"),
+            models.UniqueConstraint(fields=["student", "college"], condition=models.Q(college__isnull=False),
+                                    name="one_choice_per_college"),
             models.UniqueConstraint(fields=["student", "rank"], name="one_college_per_rank"),
+            models.CheckConstraint(
+                condition=(models.Q(college__isnull=False, other_name="")
+                           | (models.Q(college__isnull=True) & ~models.Q(other_name=""))),
+                name="a_college_or_a_typed_name"),
         ]
 
-    def __str__(self):
-        return f"{self.student_id} #{self.rank} {self.college_id}"
-
-
-class MatchRun(models.Model):
-    """One run of the matching algorithm over all submitted students."""
-
-    METHOD_CHOICES = [("demo", "Demo (placeholder formula, not a prediction)"), ("algorithm", "Matching algorithm"),
-                      ("student", "Student's own results (run when they submit or change their list)"),
-                      ("import", "Imported results")]
-
-    method = models.CharField(max_length=16, choices=METHOD_CHOICES)
-    label = models.CharField(max_length=200, blank=True)
-    created_at = models.DateTimeField(auto_now_add=True)
-    created_by = models.CharField(max_length=150, blank=True)
-    released_at = models.DateTimeField(null=True, blank=True, help_text="When students could see their results")
-
-    class Meta:
-        ordering = ["-created_at"]
+    @property
+    def name(self):
+        return self.college.name if self.college_id else self.other_name
 
     def __str__(self):
-        return f"{self.get_method_display()} {self.created_at:%Y-%m-%d %H:%M}"
+        return f"{self.student_id} #{self.rank} {self.college_id or self.other_name}"
 
 
-class MatchResult(models.Model):
-    run = models.ForeignKey(MatchRun, on_delete=models.CASCADE, related_name="results")
-    student = models.ForeignKey(Student, on_delete=models.CASCADE, related_name="match_results")
-    college = models.ForeignKey(College, on_delete=models.CASCADE, related_name="match_results")
-    match_pct = models.FloatField("Match %", help_text="Student match %, 0-100 (not a chance of admission)")
-    rank = models.PositiveSmallIntegerField(help_text="Position in the student's list: best match first")
-    excluded = models.BooleanField(default=False, help_text="Ruled out by a hard rule (pronouns, DET, SAT)")
-    details = models.JSONField(default=dict, blank=True, help_text="Component scores and reasons")
-
-    class Meta:
-        ordering = ["run", "student", "rank"]
-        constraints = [models.UniqueConstraint(fields=["run", "student", "college"], name="one_result_per_college")]
+# ---------------------------------------------------------------- the AI's evaluation (sources/ai_match.py)
 
 
+class AIMatch(models.Model):
+    """One run of the AI over one student's application: every college on UGS's list and the ones they typed in."""
 
-class VibeJudgement(models.Model):
-    """Cached LLM judgement: how well a student's self-summary fits a college's vibe."""
+    STATUS_CHOICES = [("pending", "Running"), ("done", "Done"), ("failed", "Failed")]
+    LEVEL_CHOICES = [("excellent_academically", "Excellent academically"),
+                     ("solid_academically", "Solid academically"), ("weak_academically", "Weak academically")]
 
-    LEVEL_CHOICES = [("high", "High similarity"), ("moderate", "Moderate"), ("none", "No similarity")]
-
-    student = models.ForeignKey(Student, on_delete=models.CASCADE, related_name="vibe_judgements")
-    college = models.ForeignKey(College, on_delete=models.CASCADE, related_name="vibe_judgements")
-    level = models.CharField(max_length=8, choices=LEVEL_CHOICES)
-    reason = models.TextField(blank=True)
-    model = models.CharField(max_length=64)
-    input_hash = models.CharField(max_length=64, help_text="Changes when the summary or the college vibe changes")
+    student = models.ForeignKey(Student, on_delete=models.CASCADE, related_name="ai_matches")
+    status = models.CharField(max_length=8, choices=STATUS_CHOICES, default="pending")
+    reason = models.CharField(max_length=32, blank=True, help_text="Why it ran: submit, update, retry, staff, command")
+    model = models.CharField(max_length=64, blank=True)
+    prompt_version = models.PositiveSmallIntegerField(default=0)
+    input_hash = models.CharField(max_length=64, db_index=True,
+                                  help_text="Changes when the student's answers, a college or the prompt change")
+    sent = models.TextField(blank=True, help_text="What was sent about the student (no name or contacts)")
+    academic_level = models.CharField(max_length=24, choices=LEVEL_CHOICES, blank=True)
+    academic_reason = models.TextField(blank=True)
+    response = models.JSONField(null=True, blank=True, help_text="The model's answer, as it came")
+    usage = models.JSONField(default=dict, blank=True, help_text="Tokens, seconds")
+    error = models.TextField(blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
+    finished_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
-        constraints = [models.UniqueConstraint(fields=["student", "college"], name="one_vibe_judgement")]
+        ordering = ["-created_at", "-id"]
 
+    def __str__(self):
+        return f"{self.student_id} {self.status} {self.created_at:%Y-%m-%d %H:%M}"
+
+
+class CollegeRating(models.Model):
+    """The AI's rating of one college for one student: likelihood of getting in and a comment on it and the fit."""
+
+    LIKELIHOOD_CHOICES = [("high", "High"), ("medium", "Medium"), ("low", "Low")]
+
+    match = models.ForeignKey(AIMatch, on_delete=models.CASCADE, related_name="ratings")
+    college = models.ForeignKey(College, null=True, blank=True, on_delete=models.CASCADE, related_name="ai_ratings")
+    other_name = models.CharField(max_length=200, blank=True, help_text="A college the student typed in")
+    likelihood = models.CharField(max_length=8, choices=LIKELIHOOD_CHOICES)
+    excluded = models.BooleanField(default=False, help_text="A hard rule rules it out (SAT, gender)")
+    comment = models.TextField(blank=True, help_text="On the likelihood and the fit, 100 words or less")
+    fit_rank = models.PositiveSmallIntegerField(null=True, blank=True,
+                                                help_text="Place in the AI's ranking (highest likelihood first); empty "
+                                                          "if excluded")
+    suggested = models.PositiveSmallIntegerField(
+        "Place in Consider these", null=True, blank=True,
+        help_text="1-20: one of the colleges suggested to the student when the results came, in order; fixed, so "
+                  "Consider these does not refill when the student adds one to their list")
+
+    class Meta:
+        ordering = ["match", "fit_rank"]
+        constraints = [
+            models.UniqueConstraint(fields=["match", "college"], condition=models.Q(college__isnull=False),
+                                    name="one_rating_per_college"),
+        ]
+
+    @property
+    def name(self):
+        return self.college.name if self.college_id else self.other_name
+
+    def __str__(self):
+        return f"{self.match_id} {self.college_id or self.other_name}: {self.likelihood}"

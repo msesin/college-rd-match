@@ -13,6 +13,10 @@ WorkingDirectory=/home/ubuntu/ugs-rd-matching
 ExecStart=/home/ubuntu/ugs-rd-matching/.venv/bin/gunicorn config.wsgi:application --bind 127.0.0.1:8001 --workers 2 --timeout 120
 Restart=on-failure
 RestartSec=3
+# Telegram alerts (docs/alerts.md): when the site stops other than on purpose, and when it is back. The "-" means a
+# failed alert never fails the service.
+ExecStartPost=-/home/ubuntu/ugs-rd-matching/.venv/bin/python /home/ubuntu/ugs-rd-matching/deploy/service_alerts.py started ugs.service
+ExecStopPost=-/home/ubuntu/ugs-rd-matching/.venv/bin/python /home/ubuntu/ugs-rd-matching/deploy/service_alerts.py stopped ugs.service
 
 [Install]
 WantedBy=multi-user.target
