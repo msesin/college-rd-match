@@ -1,176 +1,115 @@
 {% extends "colleges/portal/base.html" %}
 {% load dash %}
-{% block title %}My profile{% endblock %}
+{% block title %}My application{% endblock %}
 {% block content %}
-<h1>{% if name %}Hi, {{ name }}{% else %}Your profile{% endif %}</h1>
+<h1>{% if name %}Hi, {{ name }}{% else %}Your application{% endif %}</h1>
 {% include "colleges/portal/_tabs.html" with active="application" %}
 
-{% if student.submitted_at %}
-  {% if saved == "list" %}<div class="notice">Your college list is saved, and your matches are updated.</div>{% endif %}
-  {% if errors %}<div class="errors"><ul>{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul></div>{% endif %}
-  <div class="card">
-    <h2>Your college list</h2>
-    <p class="muted small">Keep this list up to date as you decide: add the colleges you will apply to (up to {{ n_choices }}),
-    remove the ones you won't, and use the arrows to change the order (most wanted first). UGS college counseling
-    recommends {{ n_recommended }} colleges: finish those applications first, then add more. UGS counselors see how many
-    students apply to each college, and your matches update when you save.</p>
-    <form method="post" id="list-form">{% csrf_token %}
-      <input type="hidden" name="action" value="save_list"><input type="hidden" name="n_rows" id="n_rows" value="{{ my_list|length }}">
-      <div id="list-rows">
-      {% for college in my_list %}
-        <div class="list-row">
-          <div class="list-row-head"><span class="list-rank">{{ forloop.counter }}.</span>
-            <select name="college_{{ forloop.counter }}"><option value="">— choose a college —</option>
-              {% for col in colleges %}<option value="{{ col.unitid }}" {% if college.unitid == col.unitid %}selected{% endif %}>{{ col.name }}</option>{% endfor %}
-            </select>
-            <button type="button" class="edit" data-up title="Move up">▲</button><button type="button" class="edit" data-down title="Move down">▼</button><button type="button" class="edit" data-remove title="Remove">✕</button>
-          </div>
-        </div>
-      {% endfor %}
-      </div>
-      <template id="row-template">
-        <div class="list-row">
-          <div class="list-row-head"><span class="list-rank"></span>
-            <select><option value="">— choose a college —</option>{% for col in colleges %}<option value="{{ col.unitid }}">{{ col.name }}</option>{% endfor %}</select>
-            <button type="button" class="edit" data-up title="Move up">▲</button><button type="button" class="edit" data-down title="Move down">▼</button><button type="button" class="edit" data-remove title="Remove">✕</button>
-          </div>
-        </div>
-      </template>
-      <div style="display:flex; gap:10px; margin-top:12px; flex-wrap:wrap">
-        <button type="button" class="secondary" id="add-row">+ Add a college</button>
-        <span class="small muted" id="row-limit" hidden>You have {{ n_choices }} colleges, the most a list can have.</span>
-        <button class="primary">Save my list</button>
-      </div>
-    </form>
-  </div>
-  <div class="card">
-    <h2>What you submitted</h2>
-    <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:12px; flex-wrap:wrap">
-      <p class="muted small" style="margin:0">Submitted on {{ student.submitted_at|date:"F j, Y" }}.</p>
-      {% if next_edit_at %}<span class="small muted">You can change your profile again on <b>{{ next_edit_at|date:"F j" }}</b>.</span>
-      {% else %}<form method="post" action="{% url 'portal_reopen' %}" style="margin:0">{% csrf_token %}
-        <button class="edit" onclick="return confirm('Are you sure you want to make changes to your profile?\n\nYou can do this only once now: the next change will be possible in a week. Your profile goes back to editing, and your matches come back as soon as you submit it again.')">Edit my profile</button></form>{% endif %}
-    </div>
-    <p><b>Pronouns:</b> {{ student.get_pronouns_display }} · <b>School:</b> {{ student.school_name|default:"—" }} · <b>DET:</b> {{ student.det_score|default:"—" }} · <b>SAT:</b> {{ student.sat_score|default:"—" }}</p>
-    <p><b>Grades:</b> {% if student.gpa %}GPA {{ student.gpa }}{% endif %} {{ student.gpa_note }}{% if student.class_top_pct %} · top {{ student.class_top_pct|floatformat:"-1" }}% of class{% endif %}</p>
-    {% if student.subject_grades %}<p><b>By subject, latest year:</b> {{ student.subject_grades|grades_text }}</p>{% endif %}
-    {% if student.subject_grades_prev %}<p><b>The year before:</b> {{ student.subject_grades_prev|grades_text }}</p>{% endif %}
-    <p><b>Majors:</b> {{ student.major_1 }}{% if student.major_2 %}, {{ student.major_2 }}{% endif %}{% if student.major_3 %}, {{ student.major_3 }}{% endif %} · <b>IB/AP/A-levels:</b> {{ student.get_curriculum_display }}</p>
-    <p><b>Awards and olympiads:</b> {{ student.academic_note|linebreaksbr|default:"—" }}</p>
-    <p><b>Activities:</b> {{ student.activities|linebreaksbr|default:"—" }}</p>
-    <p><b>Work experience:</b> {{ student.work_experience|linebreaksbr|default:"—" }}</p>
-    <p><b>About you:</b> {{ student.self_summary|linebreaksbr }}</p>
-    <p><b>Files:</b> {% for f in files %}<a href="{% url 'portal_file' f.pk %}" target="_blank">{{ f.original_name }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}</p>
-  </div>
-  <script>
-    // The list: add, remove and move rows; names follow the order, so the order is the ranking.
-    const rows = document.getElementById('list-rows');
-    function renumber() {
-      [...rows.children].forEach((row, i) => {
-        row.querySelector('.list-rank').textContent = (i + 1) + '.';
-        row.querySelector('select').name = 'college_' + (i + 1);
-      });
-      document.getElementById('n_rows').value = rows.children.length;
-      const full = rows.children.length >= {{ n_choices }};
-      document.getElementById('add-row').disabled = full;
-      document.getElementById('row-limit').hidden = !full;
-    }
-    rows.addEventListener('click', e => {
-      const row = e.target.closest('.list-row');
-      if (!row) return;
-      if (e.target.matches('[data-remove]')) row.remove();
-      if (e.target.matches('[data-up]') && row.previousElementSibling) rows.insertBefore(row, row.previousElementSibling);
-      if (e.target.matches('[data-down]') && row.nextElementSibling) rows.insertBefore(row.nextElementSibling, row);
-      renumber();
-    });
-    renumber();
-    document.getElementById('add-row').addEventListener('click', () => {
-      if (rows.children.length >= {{ n_choices }}) return;
-      rows.appendChild(document.getElementById('row-template').content.firstElementChild.cloneNode(true));
-      renumber();
-      rows.lastElementChild.querySelector('select').focus();
-    });
-  </script>
-{% else %}
-
+{% if welcome %}<div class="notice">Your account is ready. Your username is <b>{{ username }}</b>. You’ll use it, along
+  with your password, to log in, so you can fill in your application in several goes.</div>{% endif %}
 {% if saved == "draft" %}<div class="notice">Saved. You can come back and finish later.</div>{% endif %}
-{% if reopened %}<div class="notice">You are changing your submitted profile. When you are done, press <b>Submit</b> at the
-bottom to see your updated matches. This was your edit for this week: the next one is possible on
-{{ lock_until|date:"F j" }}.</div>{% endif %}
+{% if saved == "unchanged" %}<div class="notice">Nothing changed. Your application is as you submitted it.</div>{% endif %}
+<div class="notice" id="draft-restored" hidden>We brought back answers you hadn't saved yet.</div>
+{% if demo_picked %}<div class="notice" data-tour="picked">The form now has <b>{{ demo_picked.name }}</b>'s answers (a fictional
+  student). Look through them and press <b>Submit</b> to see {{ demo_picked.name }}'s colleges. The demo shows the results
+  saved for each sample student, so changes you make to the answers are not evaluated.</div>{% endif %}
+{% if demo_profiles %}<div class="card demo-try" data-autopick="{% if not submitted and not demo_picked %}1{% endif %}">
+  <div><b>Try a sample student.</b> <span class="small muted">Fill in the form with the answers of one of
+  {{ demo_profiles|length }} fictional students, then submit it to see their colleges.</span></div>
+  <button type="button" class="secondary" data-open-picker>Choose a sample student</button>
+</div>
+<dialog class="picker" id="demo-picker" aria-labelledby="picker-title"><div class="body">
+  <h3 id="picker-title">Choose a sample student</h3>
+  <p class="small muted">Each one is fictional, with a full application and saved results. Choosing one replaces the
+  answers in the form. Then press Submit, as a student would.</p>
+  <form method="post" action="{% url 'portal_demo_profile' %}">{% csrf_token %}
+  <div class="picker-list">{% for p in demo_profiles %}
+    <button type="submit" name="profile" value="{{ p.key }}" class="picker-card">
+      <span class="picker-name">{{ p.name }}</span>
+      <span class="picker-card-text">{{ p.card }}</span>
+      <span class="small muted">{{ p.facts }}</span>
+    </button>{% endfor %}
+  </div>
+  </form>
+  <div class="actions"><button type="button" class="secondary" data-close-picker>Keep the current answers</button></div>
+</div></dialog>
+<script>
+  // The demo's sample students: the dialog opens by itself on the first visit of this browser tab, before submitting.
+  (() => {
+    const dialog = document.getElementById('demo-picker');
+    document.querySelector('[data-open-picker]').addEventListener('click', () => dialog.showModal());
+    dialog.querySelector('[data-close-picker]').addEventListener('click', () => dialog.close());
+    dialog.addEventListener('click', e => { if (e.target === dialog) dialog.close(); });
+    let seen = true;
+    try { seen = sessionStorage.getItem('demo-picker-seen') === '1'; sessionStorage.setItem('demo-picker-seen', '1'); } catch (e) {}
+    // the guided tour's welcome comes first after a login (tour.js), and skipping it opens this
+    const offered = document.querySelector('script[data-side="student"][data-offer="1"]');
+    {% if not submitted and not demo_picked %}if (!seen && !offered) dialog.showModal();{% endif %}
+  })();
+</script>{% endif %}
 {% if errors or form.errors %}<div class="errors"><b>Please check the form:</b><ul>{% for e in errors %}<li>{{ e }}</li>{% endfor %}
   {% for field in form %}{% for e in field.errors %}<li>{{ field.label }}: {{ e }}</li>{% endfor %}{% endfor %}</ul></div>{% endif %}
 
-<div class="info-box"><b>How your application is read.</b> Some parts of it (your school, your achievements,
-activities and work, your description of yourself, and your transcript) are evaluated by Google's Gemini AI, on three
-levels, such as strong, moderate and weak. Where one level ends and the next begins is a judgement call, just as when an
-admissions officer reads an application, but every application is judged by the same written rules, which we hope
-reduces human bias. Your UGS counselor can check and correct every rating.
-<div class="small" style="margin-top:6px">We use Google's paid Gemini service: Google does not use what we send to train
-or improve its AI, and keeps it only for a limited time to detect misuse. We remove your name and email from your
-answers before sending them; a transcript file is sent as it is.</div></div>
+<div class="info-box"><b>How your application is read.</b> First we keep only the colleges you can apply to.
+Then each one gets a fit out of 10, based on its programs in your majors, how well you match what it looks for in a
+student, and your SAT. You get a short comment on each college and the best fits to consider. A fit is not your chance
+of getting in but rather your holistic compatibility with the respective institutions.
+<div class="small" style="margin-top:6px">We use Anthropic’s paid AI service. Your data is never used to train models
+and is kept only for a limited time to detect misuse. We remove your name and email before your answers reach the AI,
+but transcripts are sent as they are, so your name may appear in them. You can turn off automatic transcript reading
+and enter your grades yourself.</div></div>
 
-<p class="muted">We filled in what UGS has on file. Check each answer and press <b>Edit</b> to change it. When everything is
-right, press <b>Submit</b> at the bottom; you can submit without changing anything. After that, the form is locked.
-<span class="req">*</span> needed to submit.</p>
+{% if submitted %}
+<p class="muted">Your application is submitted. You can change any answer at any time. Press <b>Edit</b>, then <b>Update my
+application</b> at the bottom, and the AI reviews it again (up to {{ updates_per_day }} updates a day).</p>
+{% endif %}
 
 <form method="post" enctype="multipart/form-data">{% csrf_token %}
 <div class="card">
   <h2>1. About you</h2>
-  {% include "colleges/portal/_field.html" with f=fields.pronouns %}
+  {% include "colleges/portal/_field.html" with f=fields.gender %}
   {% include "colleges/portal/_field.html" with f=fields.school_name %}
 </div>
 
 <div class="card">
-  <h2>2. English and tests</h2>
-  {% include "colleges/portal/_field.html" with f=fields.det_score help="Not needed if your school teaches in English (IB, AP or A-levels)." %}
-  {% include "colleges/portal/_field.html" with f=fields.sat_score %}
-</div>
-
-<div class="card">
-  <h2>3. Grades and transcript</h2>
-  <p class="muted small">We need your grades for the <b>past 2 academic years of high school</b>. Type them in below, or let
-  us read them from your transcript.</p>
-  {% demo_user as is_demo %}{% if autofill and not is_demo %}
-  <div class="autofill">
-    <button type="button" class="secondary" id="autofill-open">Click to autofill</button>
-    <div id="autofill-panel" hidden>
-      <p class="small">Choose your transcript for the <b>past 2 academic years</b> (several files are fine: PNG, JPEG, PDF or
-      HEIC, up to {{ max_mb }} MB each). Printed, handwritten, photos and scans all work; for photos, shoot the whole page
-      from straight above in good light.</p>
-      <input type="file" id="autofill-files" multiple accept=".png,.jpg,.jpeg,.pdf,.heic,.heif">
-      <div style="display:flex; gap:8px; margin-top:10px; flex-wrap:wrap">
-        <button type="button" class="primary" id="autofill-run" disabled>I've added my transcript: read it</button>
-        <button type="button" class="secondary" id="autofill-cancel">Cancel</button>
-      </div>
-      <div class="small muted" style="margin-top:6px">We fill in your grades and GPA below. Check every grade before you save.</div>
-    </div>
+  <h2>2. Grades and transcript</h2>
+  <p class="muted small">We need your grades for the <b>past 2 school years of high school</b>. If the current school year
+  has started, it is one of them, with the grades you have so far. Uploading your transcript is optional. If you do, we
+  fill in your grades for you to check. Or type them in below.</p>
+  {% demo_user as is_demo %}
+  <div class="upload">
+    <label for="id_transcripts">Transcript files <span class="muted small" style="font-weight:400">(optional)</span></label>
+    <ul class="small" id="saved-files">{% for f in files %}<li data-file="{{ f.pk }}"><a href="{% url 'portal_file' f.pk %}" target="_blank">{{ f.original_name }}</a>
+      {% if not is_demo %}<button type="button" data-delete="{% url 'portal_file_delete' f.pk %}" style="border:none; background:none; color:#b42318; cursor:pointer">remove</button>{% endif %}</li>{% endfor %}</ul>
+    {% if is_demo %}
+    <div class="helptext">Uploads are turned off in the demo. It already has a sample transcript.</div>
+    {% else %}
+    <input type="file" id="id_transcripts" name="transcripts" multiple accept=".png,.jpg,.jpeg,.pdf,.heic,.heif,.webp">
+    <div class="helptext">Your grades for the past 2 academic years of high school, as photos, scans or screenshots
+    (PNG, JPEG, HEIC or PDF, up to {{ max_files }} files at a time, {{ max_mb }} MB each). For photos, shoot the whole page from straight
+    above in good light.{% if autofill %} As soon as you choose your files, we read them and fill in your grades and GPA
+    below. Then check every grade.{% endif %}</div>
+    {% endif %}
     <div class="errors" id="autofill-error" hidden></div>
     <div class="notice" id="autofill-done" hidden></div>
   </div>
-  {% endif %}
-  {% include "colleges/portal/_field.html" with f=fields.curriculum help='Choose "No" if your school follows the Ukrainian national curriculum.' %}
+  {% include "colleges/portal/_field.html" with f=fields.curriculum help="US high school means a US-style diploma, with Honors, Advanced or AP courses (for example a US boarding school). Another system means any other country's curriculum." %}
   {% include "colleges/portal/_field.html" with f=fields.subject_grades %}
   {% include "colleges/portal/_field.html" with f=fields.subject_grades_prev %}
   {% include "colleges/portal/_field.html" with f=fields.gpa %}
+  <div data-not-national>
+  {% include "colleges/portal/_field.html" with f=fields.gpa_weighted %}
+  {% include "colleges/portal/_field.html" with f=fields.gpa_weighted_scale %}
+  </div>
   {% include "colleges/portal/_field.html" with f=fields.gpa_note %}
   {% include "colleges/portal/_field.html" with f=fields.class_top_pct %}
   {% include "colleges/portal/_field.html" with f=fields.transcript_note %}
-  <div class="field{% if not files %} editing{% endif %}"{% if not files %} data-empty="1"{% endif %}>
-    <div class="field-head"><label for="id_transcripts">Transcript files <span class="req" title="Needed to submit">*</span></label>
-      {% if files %}<button type="button" class="edit" data-edit>Edit</button>{% endif %}</div>
-    <div class="field-value">{% for f in files %}<a href="{% url 'portal_file' f.pk %}" target="_blank">{{ f.original_name }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}</div>
-    <div class="field-input">
-      {% demo_user as is_demo %}{% if is_demo %}
-      <div class="helptext">Uploads are turned off in the demo; it already has a sample transcript.</div>
-      {% else %}
-      {% if files %}<ul class="small">{% for f in files %}<li><a href="{% url 'portal_file' f.pk %}" target="_blank">{{ f.original_name }}</a>
-        <button type="submit" form="del-{{ f.pk }}" style="border:none; background:none; color:#b42318; cursor:pointer">remove</button></li>{% endfor %}</ul>{% endif %}
-      <input type="file" id="id_transcripts" name="transcripts" multiple accept=".png,.jpg,.jpeg,.pdf,.heic,.heif,.webp">
-      <div class="helptext">Your grades for the past 2 academic years of high school: photos, scans or screenshots (PNG,
-      JPEG, HEIC or PDF, up to {{ max_mb }} MB each). You can upload several files.</div>
-      {% endif %}
-    </div>
-  </div>
+</div>
+
+<div class="card">
+  <h2>3. English and tests</h2>
+  {% include "colleges/portal/_field.html" with f=fields.det_score help="Not needed if your school teaches in English (a US high school, IB or A-levels)." note='If you took a different English test, convert your score to the Duolingo English Test scale <a href="https://englishtest.duolingo.com/scores" target="_blank" rel="noopener">here</a> and enter it.' %}
+  {% include "colleges/portal/_field.html" with f=fields.sat_score %}
 </div>
 
 <div class="card">
@@ -195,71 +134,103 @@ right, press <b>Submit</b> at the bottom; you can submit without changing anythi
 
 <div class="card">
   <h2>7. Your colleges</h2>
-  <p class="muted small">The colleges you would like to apply to, most wanted first: at least {{ n_minimum }}, up to
-  {{ n_choices }}. <b>UGS college counseling recommends choosing {{ n_recommended }}</b> and adding more once you have finished
-  those applications. This is your starting list: after you submit, you see your matches and can change the list at any time.</p>
+  {% if locked %}
+  <p class="muted small">Your choices are locked in, so UGS college counseling sees that you are applying to these colleges.
+  To change them, unlock them on the <a href="{% url 'portal_colleges' %}">My colleges</a> tab.</p>
+  <ol>{% for c in my_list %}<li>{% if c.college %}{{ c.college.name }}{% else %}{{ c.other }} <span class="muted">(typed in)</span>{% endif %}</li>{% endfor %}</ol>
+  {% else %}
+  <p class="muted small">The colleges you would like to apply to, most wanted first. {% if not submitted %}Choose at
+  least {{ n_minimum }} and up to {{ n_choices }}.{% else %}Up to {{ n_choices }}.{% endif %} <b>UGS college counseling recommends choosing {{ n_recommended }}</b> and
+  adding more once you have finished those applications. A college that is not in the list? Choose <b>Other</b> at the
+  bottom of the list and type its name.{% if submitted %} You can also move colleges on the My colleges tab.{% endif %}</p>
   {% for c in choice_edit %}
   {% if c.rank == n_recommended|add:1 %}<details{% if more_open %} open{% endif %}>
   <summary class="small"><b>More colleges (optional, up to {{ n_choices }})</b></summary>{% endif %}
-  <div class="field{% if c.open %} editing{% endif %}"{% if not c.college %} data-empty="1"{% endif %}>
-    <div class="field-head"><label for="college_{{ c.rank }}">{{ c.rank }}. {% if c.college %}{{ c.college.name }}{% else %}<span class="muted">not chosen yet</span>{% endif %}</label>
-      {% if c.college %}<button type="button" class="edit" data-edit>Edit</button>{% endif %}</div>
-    <div class="field-input">
-      <select name="college_{{ c.rank }}" id="college_{{ c.rank }}"><option value="">— choose a college —</option>
+  <div class="field{% if c.open %} editing{% endif %}"{% if not c.college and not c.other %} data-empty="1"{% endif %}>
+    <div class="field-head"><label for="college_{{ c.rank }}">{{ c.rank }}. <span data-chosen>{% if c.college %}{{ c.college.name }}{% elif c.other %}{{ c.other }} <span class="muted">(typed in)</span>{% else %}<span class="muted">not chosen yet</span>{% endif %}</span></label>
+      {% if c.college or c.other %}<button type="button" class="edit" data-edit>Edit</button>{% endif %}</div>
+    <div class="field-input" data-pick>
+      <select name="college_{{ c.rank }}" id="college_{{ c.rank }}"><option value="">Choose a college</option>
         {% for col in colleges %}<option value="{{ col.unitid }}" {% if c.college and c.college.unitid == col.unitid %}selected{% endif %}>{{ col.name }}</option>{% endfor %}
+        <option value="other"{% if c.other %} selected{% endif %}>Other (a college not in this list)</option>
       </select>
+      <input type="text" class="other-name" name="college_{{ c.rank }}_other" value="{{ c.other }}" maxlength="200" placeholder="Type the name of the college" aria-label="College name"{% if not c.other %} hidden{% endif %}>
     </div>
   </div>
   {% if forloop.last and choice_edit|length > n_recommended %}</details>{% endif %}
   {% endfor %}
+  {% endif %}
 </div>
 
 <div class="card" style="display:flex; gap:10px; flex-wrap:wrap; align-items:center">
-  <button class="primary" name="action" value="submit" id="submit-button" onclick="return confirm('Submit your form? You will not be able to change it afterwards.')">Submit</button>
-
+  {% if submitted %}
+  <button class="primary" name="action" value="submit" id="submit-button"{% if not updates_left %} disabled{% endif %}
+    onclick="return confirm('Update your application? The AI will review it again ({{ updates_left }} of {{ updates_per_day }} updates left today).')">Update my application</button>
+  <span class="small muted">{% if updates_left %}{{ updates_left }} of {{ updates_per_day }} updates left today.{% else %}You have used your {{ updates_per_day }} updates for today. The next one is possible after {{ next_update_at|date:"F j, H:i" }} (UTC).{% endif %}</span>
+  {% else %}
+  <button class="primary" name="action" value="submit" id="submit-button" onclick="return confirm('Submit your application? You can still change it afterwards.')">Submit</button>
   <button class="secondary" name="action" value="save">Save changes and finish later</button>
+  {% endif %}
 </div>
 </form>
-{% for f in files %}<form id="del-{{ f.pk }}" method="post" action="{% url 'portal_file_delete' f.pk %}">{% csrf_token %}</form>{% endfor %}
 <div class="loading" id="autofill-loading" hidden><div class="loading-box"><div class="spinner"></div>
   <b id="loading-title">Reading your transcript…</b><div class="small muted" id="loading-text">This takes a few seconds, up
-  to a minute for handwritten pages. Please keep this page open.</div></div></div>
+  to a minute for several files. Please keep this page open.</div></div></div>
 <script>
-  // "Click to autofill": send the chosen files, show the loading screen, then fill the grades in (opened, so
-  // the student sees and checks them). Nothing is saved until the student saves the form.
+  // Transcript files: as soon as the student chooses them, upload them and (when the AI is on) read them, then fill
+  // the grades in, opened, so the student sees and checks them. The grades are saved when the form is saved; the
+  // files are saved right away (so they are not sent again on submit).
   (() => {
-    const open = document.getElementById('autofill-open');
-    if (!open) return;
-    const panel = document.getElementById('autofill-panel'), input = document.getElementById('autofill-files');
-    const run = document.getElementById('autofill-run'), errorBox = document.getElementById('autofill-error');
-    const done = document.getElementById('autofill-done'), loading = document.getElementById('autofill-loading');
-    open.addEventListener('click', () => { panel.hidden = false; open.hidden = true; errorBox.hidden = true; });
-    document.getElementById('autofill-cancel').addEventListener('click', () => { panel.hidden = true; open.hidden = false; input.value = ''; run.disabled = true; });
-    input.addEventListener('change', () => { run.disabled = !input.files.length; });
+    const input = document.getElementById('id_transcripts');
+    if (!input) return;
+    const errorBox = document.getElementById('autofill-error'), done = document.getElementById('autofill-done');
+    const loading = document.getElementById('autofill-loading'), list = document.getElementById('saved-files');
+    const csrf = () => document.querySelector('[name=csrfmiddlewaretoken]').value;
     function fill(name, value) {
       const el = document.querySelector(`[name="${name}"]`);
       if (!el || value === null || value === undefined || value === '') return;
       el.value = value;
+      el.dispatchEvent(new Event('change', {bubbles: true}));   // the grade grids redraw from their text; kept below
       const box = el.closest('.field');
       if (box) { box.classList.add('editing'); box.classList.add('autofilled'); }
     }
-    run.addEventListener('click', async () => {
+    function showFiles(files) {
+      list.innerHTML = '';
+      files.forEach(f => {
+        const li = document.createElement('li'), a = document.createElement('a'), del = document.createElement('button');
+        a.href = f.url; a.target = '_blank'; a.textContent = f.name;
+        del.type = 'button'; del.dataset.delete = `/portal/files/${f.pk}/delete/`; del.textContent = 'remove';
+        del.style.cssText = 'border:none; background:none; color:#b42318; cursor:pointer';
+        li.append(a, ' ', del); list.append(li);
+      });
+    }
+    list.addEventListener('click', async e => {
+      const button = e.target.closest('[data-delete]');
+      if (!button) return;
+      const data = new FormData(); data.append('csrfmiddlewaretoken', csrf());
+      await fetch(button.dataset.delete, {method: 'POST', body: data, headers: {'Accept': 'application/json'}});
+      button.closest('li').remove();
+    });
+    input.addEventListener('change', async () => {
+      if (!input.files.length) return;
       const data = new FormData();
       [...input.files].forEach(f => data.append('transcripts', f));
-      data.append('csrfmiddlewaretoken', document.querySelector('[name=csrfmiddlewaretoken]').value);
+      data.append('csrfmiddlewaretoken', csrf());
       loading.hidden = false; errorBox.hidden = true; done.hidden = true;
       try {
         const r = await fetch("{% url 'portal_transcript_autofill' %}", {method: 'POST', body: data, headers: {'Accept': 'application/json'}});
         const out = await r.json();
+        if (out.files && out.files.length) { input.value = ''; showFiles(out.files); }   // uploaded now: not sent again
         if (!out.ok) { errorBox.textContent = out.error; errorBox.hidden = false; return; }
         fill('subject_grades', out.grades_latest); fill('subject_grades_prev', out.grades_prev);
         fill('gpa', out.gpa); fill('gpa_note', out.gpa_note); fill('class_top_pct', out.class_top_pct);
+        fill('gpa_weighted', out.gpa_weighted); fill('gpa_weighted_scale', out.gpa_weighted_scale);
         const curriculum = document.querySelector('[name=curriculum]');
         if (curriculum && !curriculum.value && out.curriculum) fill('curriculum', out.curriculum);
-        panel.hidden = true; open.hidden = false; input.value = ''; run.disabled = true;
-        done.textContent = 'We filled in your grades' + (out.labels.length ? ' (' + out.labels.join(' and ') + ')' : '') +
-          ' and your GPA from your transcript. Please check every grade, correct anything wrong, then press "Save changes".' +
-          (out.one_year ? ' We found only one school year: please add the other year too.' : '');
+        done.textContent = 'We read your transcript and filled in your grades' +
+          (out.labels.length ? ' (' + out.labels.join(' and ') + ')' : '') +
+          ' and your GPA. Please check every grade and correct anything wrong.' +
+          (out.one_year ? ' We found only one school year. Please add the other year too.' : '');
         done.hidden = false;
         if (out.warning) { errorBox.textContent = out.warning; errorBox.hidden = false; }
         done.scrollIntoView({block: 'center', behavior: 'smooth'});
@@ -270,17 +241,190 @@ right, press <b>Submit</b> at the bottom; you can submit without changing anythi
     });
   })();
 
-  // While the submit runs (Gemini reads the answers first), show why it takes a moment and block a second click.
-  // The buttons are disabled only after the browser has collected the form, so "action=submit" is still sent.
+  // Grades by subject: a grid per school year. The student chooses how the school grades that year (semesters,
+  // trimesters, quarters or a year grade only); each subject has a level (Honors, AP...), a grade per period, a
+  // final/year grade, and "in progress" marks the periods that have not ended. Written into the hidden text box as
+  // 'Subject [level]: 10 / 11' or 'Subject: T1 A / T2 A- (in progress) / Y A' lines (sources/transcripts.py reads them).
+  const PERIODS = {semesters: ['s1', 's2'], trimesters: ['t1', 't2', 't3'], quarters: ['q1', 'q2', 'q3', 'q4'], year: []};
+  const PERIOD_NAMES = {semesters: 'Semesters', trimesters: 'Trimesters', quarters: 'Quarters', year: 'A year grade only'};
+  const HEADS = {s1: '1st semester', s2: '2nd semester', t1: 'Trimester 1', t2: 'Trimester 2', t3: 'Trimester 3',
+                 q1: 'Quarter 1', q2: 'Quarter 2', q3: 'Quarter 3', q4: 'Quarter 4'};
+  const IN_PROGRESS = ' (in progress)';
+  if (document.querySelector('textarea[data-grades]')) {
+    const levels = document.createElement('datalist');
+    levels.id = 'course-levels';
+    ['Regular', 'Honors', 'Advanced', 'Accelerated', 'AP', 'IB HL', 'IB SL', 'A-level', 'AS-level', 'Dual enrollment',
+     'Profile level'].forEach(v => { const o = document.createElement('option'); o.value = v; levels.append(o); });
+    document.body.append(levels);
+  }
+  document.querySelectorAll('textarea[data-grades]').forEach(ta => {
+    ta.hidden = true;
+    const grid = document.createElement('div');
+    grid.className = 'grade-grid';
+    ta.after(grid);
+    let state;
+    const parse = text => {
+      const busy = new Set(), rows = text.split('\n').filter(l => l.includes(':')).map(l => {
+        const i = l.lastIndexOf(':'), vals = {};
+        let subject = l.slice(0, i).trim(), level = '';
+        const m = subject.match(/^(.*?)\s*\[([^\]]*)\]$/);
+        if (m) [subject, level] = [m[1].trim(), m[2].trim()];
+        const pieces = l.slice(i + 1).split('/').map(x => x.trim());
+        const labelled = pieces.map(x => x.match(/^(S[12]|T[123]|Q[1-4]|Y)\s+(.+)$/i));
+        const named = labelled.some(Boolean)
+          ? labelled.filter(Boolean).map(x => [x[1].toLowerCase() === 'y' ? 'year' : x[1].toLowerCase(), x[2]])
+          : pieces.map((x, n) => [(pieces.length === 1 ? ['year'] : ['s1', 's2', 'year'])[n], x]).filter(x => x[0]);
+        named.forEach(([key, v]) => {
+          if (v.toLowerCase().endsWith(IN_PROGRESS.trim())) { v = v.slice(0, -IN_PROGRESS.trim().length).trim(); if (v) busy.add(key); }
+          if (v) vals[key] = v;
+        });
+        return {subject, level, vals};
+      });
+      const keys = new Set(rows.flatMap(r => Object.keys(r.vals)));
+      const period = ['t1', 't2', 't3'].some(k => keys.has(k)) ? 'trimesters'
+        : ['q1', 'q2', 'q3', 'q4'].some(k => keys.has(k)) ? 'quarters'
+        : ['s1', 's2'].some(k => keys.has(k)) || !rows.length ? 'semesters' : 'year';
+      return {period, rows, busy};
+    };
+    const write = () => {
+      const v = (r, k) => (r.vals[k] || '') + (r.vals[k] && state.busy.has(k) ? IN_PROGRESS : '');
+      ta.value = state.rows.map(r => {
+        const keys = [...PERIODS[state.period], 'year'];
+        if (!r.subject || !keys.some(k => r.vals[k])) return null;
+        const name = r.level ? `${r.subject} [${r.level}]` : r.subject, terms = PERIODS[state.period];
+        if (!terms.some(k => r.vals[k])) return `${name}: ${v(r, 'year')}`;
+        if (state.period === 'semesters') return `${name}: ${v(r, 's1')} / ${v(r, 's2')}` + (r.vals.year ? ` / ${v(r, 'year')}` : '');
+        return `${name}: ` + keys.filter(k => r.vals[k]).map(k => `${k === 'year' ? 'Y' : k.toUpperCase()} ${v(r, k)}`).join(' / ');
+      }).filter(Boolean).join('\n');
+    };
+    const row = r => {
+      const tr = document.createElement('tr'), keys = [...PERIODS[state.period], 'year'];
+      const cell = (value, cls, set, attrs = '') => {
+        const td = document.createElement('td'), input = document.createElement('input');
+        input.className = cls; input.value = value || '';
+        attrs && Object.entries(attrs).forEach(([a, x]) => input.setAttribute(a, x));
+        input.addEventListener('input', () => { set(input.value.trim()); write(); });
+        td.append(input); tr.append(td);
+        return input;
+      };
+      cell(r.subject, 'subject', x => { r.subject = x.replace(/[:\[\]]/g, ' ').trim(); }, {placeholder: 'e.g. Algebra', 'aria-label': 'Subject'});
+      cell(r.level, 'level', x => { r.level = x.replace(/[:\[\]\/]/g, ' ').trim(); }, {list: 'course-levels', placeholder: 'Regular', 'aria-label': 'Level'});
+      keys.forEach(k => cell(r.vals[k], 'g', x => { if (x) r.vals[k] = x.replace(/[\/:]/g, ' ').trim(); else delete r.vals[k]; },
+                             {'aria-label': HEADS[k] || 'Year grade'}));
+      const td = document.createElement('td'), remove = document.createElement('button');
+      remove.type = 'button'; remove.className = 'edit'; remove.title = 'Remove'; remove.textContent = '✕';
+      remove.addEventListener('click', () => { state.rows.splice(state.rows.indexOf(r), 1); tr.remove(); write(); });
+      td.append(remove); tr.append(td);
+      return tr;
+    };
+    const draw = () => {
+      const keys = [...PERIODS[state.period], 'year'];
+      const heads = keys.map(k => {
+        const name = k === 'year' ? (state.period === 'year' ? 'Year grade' : 'Final / year <span class="muted">(optional)</span>') : HEADS[k];
+        return `<th>${name}<br><label class="ip"><input type="checkbox" data-busy="${k}"${state.busy.has(k) ? ' checked' : ''}> in progress</label></th>`;
+      }).join('');
+      grid.innerHTML = '<div class="period">How does your school grade this year? <select aria-label="Grading periods">' +
+        Object.entries(PERIOD_NAMES).map(([k, name]) => `<option value="${k}"${k === state.period ? ' selected' : ''}>${name}</option>`).join('') +
+        '</select></div><div class="tablewrap"><table><thead><tr><th>Subject</th><th>Level</th>' + heads +
+        '<th></th></tr></thead><tbody></tbody></table></div><button type="button" class="secondary small-btn">+ Add a subject</button>';
+      const body = grid.querySelector('tbody');
+      if (!state.rows.length) state.rows = [0, 1, 2].map(() => ({subject: '', level: '', vals: {}}));
+      state.rows.forEach(r => body.append(row(r)));
+      grid.querySelector('button.secondary').addEventListener('click', () => {
+        const r = {subject: '', level: '', vals: {}};
+        state.rows.push(r); const tr = row(r); body.append(tr); tr.querySelector('input').focus();
+      });
+      grid.querySelectorAll('[data-busy]').forEach(box => box.addEventListener('change', () => {
+        box.checked ? state.busy.add(box.dataset.busy) : state.busy.delete(box.dataset.busy); write();
+      }));
+      grid.querySelector('.period select').addEventListener('change', e => {
+        const from = PERIODS[state.period], to = PERIODS[e.target.value];
+        const lost = state.rows.some(r => from.slice(to.length).some(k => r.vals[k]));
+        if (lost && !confirm(`Switch to ${PERIOD_NAMES[e.target.value].toLowerCase()}? The grades in the columns that go away are removed.`)) {
+          e.target.value = state.period; return;
+        }
+        state.rows.forEach(r => {   // the grades move by position: 1st semester -> trimester 1 -> quarter 1
+          const old = from.map(k => r.vals[k]);
+          from.forEach(k => delete r.vals[k]);
+          to.forEach((k, n) => { if (old[n]) r.vals[k] = old[n]; });
+        });
+        state.busy = new Set([...state.busy].map(k => k === 'year' ? k : to[from.indexOf(k)]).filter(Boolean));
+        state.period = e.target.value;
+        draw(); write();
+      });
+    };
+    ta.addEventListener('change', () => { state = parse(ta.value); draw(); });
+    state = parse(ta.value);
+    draw();
+  });
+
+  // The weighted (or the school's own) GPA questions for every school but a Ukrainian national-curriculum one.
+  const curriculumSelect = document.querySelector('select[name=curriculum]');
+  const notNational = () => document.querySelectorAll('[data-not-national]').forEach(el => { el.hidden = ['', 'no'].includes(curriculumSelect.value); });
+  if (curriculumSelect) { curriculumSelect.addEventListener('change', notNational); notNational(); }
+  // The DET is needed only for a school that does not teach in English (views_portal._required): its star follows the
+  // school system, chosen by the student or filled in from their transcript.
+  const detStar = document.querySelector('[name=det_score]')?.closest('.field').querySelector('.req');
+  const detNeeded = () => { if (detStar) detStar.hidden = !['', 'no', 'other'].includes(curriculumSelect.value); };
+  if (curriculumSelect) { curriculumSelect.addEventListener('change', detNeeded); detNeeded(); }
+
+  // When the student leaves a score field, a score that cannot be is put right at once (models.validate_det,
+  // validate_sat): the DET to the nearest step of 5 within 10-160 (136 becomes 135), the SAT within 400-1600.
+  [['det_score', 10, 160, 5], ['sat_score', 400, 1600, 1]].forEach(([name, low, high, step]) => {
+    const input = document.querySelector(`[name=${name}]`);
+    if (!input) return;
+    input.addEventListener('change', () => {
+      const n = parseFloat(input.value);
+      if (isNaN(n)) return;
+      const fixed = String(Math.min(high, Math.max(low, Math.round(n / step) * step)));
+      if (input.value !== fixed) input.value = fixed;
+    });
+  });
+
+  // A college row: a college from the list, or "Other" and a name typed in the field that opens under it.
+  function showOther(pick) {
+    const other = pick.querySelector('select').value === 'other', text = pick.querySelector('input');
+    text.hidden = !other;
+    if (!other) text.value = '';
+    return other;
+  }
+  // The row's heading follows the choice: the college's name, or the name typed under "Other".
+  function showChosen(pick) {
+    const select = pick.querySelector('select'), typed = pick.querySelector('input').value.trim();
+    const label = pick.closest('.field').querySelector('[data-chosen]'), muted = document.createElement('span');
+    muted.className = 'muted';
+    if (select.value === 'other' && typed) { muted.textContent = '(typed in)'; label.replaceChildren(typed + ' ', muted); }
+    else if (select.value && select.value !== 'other') label.replaceChildren(select.selectedOptions[0].textContent);
+    else { muted.textContent = select.value === 'other' ? 'Other (type its name below)' : 'not chosen yet'; label.replaceChildren(muted); }
+  }
+  document.querySelectorAll('[data-pick]').forEach(pick => {
+    pick.querySelector('select').addEventListener('change', () => {
+      if (showOther(pick)) pick.querySelector('input').focus();
+      showChosen(pick);
+    });
+    pick.querySelector('input').addEventListener('input', () => showChosen(pick));
+  });
+
+  // While the submit runs, block a second click. The buttons are disabled only after the browser has collected the
+  // form, so "action=submit" is still sent.
   const submitButton = document.getElementById('submit-button');
   if (submitButton) submitButton.form.addEventListener('submit', e => {
     if (e.submitter !== submitButton) return;
-    document.getElementById('loading-title').textContent = 'Submitting your application…';
-    document.getElementById('loading-text').textContent = 'We are reading your transcript and your answers to work out ' +
-      'your matches. This can take up to a minute: please keep this page open.';
+    document.getElementById('loading-title').textContent = 'Sending your application…';
+    document.getElementById('loading-text').textContent = 'One moment, please.';
     document.getElementById('autofill-loading').hidden = false;
     setTimeout(() => submitButton.form.querySelectorAll('button').forEach(b => b.disabled = true), 0);
   });
+  // Back from an error page (the site was restarting): the browser may show the page as it was left, still
+  // "Sending…": take that away so Submit works again.
+  if (submitButton) {
+    submitButton.form.querySelectorAll('button[disabled]').forEach(b => { b.dataset.off = '1'; });
+    window.addEventListener('pageshow', e => {
+      if (!e.persisted) return;
+      document.getElementById('autofill-loading').hidden = true;
+      submitButton.form.querySelectorAll('button').forEach(b => { b.disabled = !!b.dataset.off; });
+    });
+  }
 
   // Edit opens an answer; Cancel closes it again and puts back the saved answer.
   document.querySelectorAll('[data-edit]').forEach(btn => {
@@ -291,12 +435,14 @@ right, press <b>Submit</b> at the bottom; you can submit without changing anythi
         box.querySelectorAll('input, textarea, select').forEach(el => {
           if (el.type === 'file') el.value = '';
           else if (el.tagName === 'SELECT') [...el.options].forEach(o => { o.selected = o.defaultSelected; });
-          else el.value = el.defaultValue;
+          else if (!el.closest('.grade-grid')) { el.value = el.defaultValue; el.dispatchEvent(new Event('change')); }
         });
+        const pick = box.querySelector('[data-pick]');
+        if (pick) { showOther(pick); showChosen(pick); }
         box.classList.remove('editing');
       } else {
         box.classList.add('editing');
-        const first = box.querySelector('input, textarea, select');
+        const first = box.querySelector('input:not([hidden]), textarea, select:not([hidden])');
         if (first) first.focus();
       }
       label();
@@ -307,6 +453,60 @@ right, press <b>Submit</b> at the bottom; you can submit without changing anythi
   const ta = document.getElementById('{{ form.self_summary.id_for_label }}'), wc = document.getElementById('wc');
   function count() { const n = (ta.value.match(/\b\w[\w'’-]*\b/g) || []).length; wc.textContent = `${n}/300 words`; wc.style.color = n > 300 ? '#b42318' : ''; }
   ta.addEventListener('input', count); count();
+
+  // Unsaved answers, kept in this browser (decision 78): if the page is closed, or the site is restarting when the
+  // student presses Submit, what they typed comes back the next time the form opens. The copy belongs to the saved
+  // application it started from (draft_version): it is dropped once the answers are saved, at log out (base.html)
+  // and 24 hours after the last change. Files are not in it: they are uploaded as soon as they are chosen.
+  (() => {
+    const form = document.querySelector('form[enctype]'), key = 'ugs-draft-{{ request.user.pk }}';
+    const version = '{{ draft_version }}', DAY = 24 * 3600 * 1000;
+    const fields = () => [...form.elements].filter(el => el.name && el.name !== 'csrfmiddlewaretoken'
+                                                    && !['file', 'submit', 'button'].includes(el.type));
+    const answers = () => {
+      const out = {};
+      fields().forEach(el => {
+        if (el.type === 'radio' || el.type === 'checkbox') { if (el.checked) out[el.name] = el.value; else out[el.name] ??= ''; }
+        else out[el.name] = el.value;
+      });
+      return out;
+    };
+    const store = () => {
+      try { localStorage.setItem(key, JSON.stringify({version, at: Date.now(), answers: answers()})); } catch (e) {}
+    };
+    let draft = null;
+    try { draft = JSON.parse(localStorage.getItem(key)); } catch (e) {}
+    if (draft && (draft.version !== version || !(Date.now() - draft.at < DAY))) {
+      try { localStorage.removeItem(key); } catch (e) {}
+      draft = null;
+    }
+    if (draft) {
+      const shown = answers();
+      let restored = 0;
+      Object.entries(draft.answers || {}).forEach(([name, value]) => {
+        const els = [...form.querySelectorAll(`[name="${CSS.escape(name)}"]`)];
+        if (!els.length || shown[name] === undefined || shown[name] === value) return;
+        els.forEach(el => {
+          if (el.type === 'radio' || el.type === 'checkbox') el.checked = el.value === value;
+          else el.value = value;
+        });
+        const pick = els[0].closest('[data-pick]');
+        if (pick) { showOther(pick); showChosen(pick); }          // a college row
+        else els[0].dispatchEvent(new Event('change'));         // the grade grids, the school system
+        els[0].closest('.field')?.classList.add('editing');
+        if (!['det_score', 'sat_score'].includes(name)) els[0].closest('.field')?.classList.add('autofilled');   // no tint on the scores
+        const more = els[0].closest('details');
+        if (more) more.open = true;
+        restored++;
+      });
+      if (restored) document.getElementById('draft-restored').hidden = false;
+      count();
+    }
+    let timer;
+    ['input', 'change', 'click'].forEach(type => form.addEventListener(type, () => {
+      clearTimeout(timer); timer = setTimeout(store, 300);
+    }));
+    form.addEventListener('submit', () => { clearTimeout(timer); store(); });
+  })();
 </script>
-{% endif %}
 {% endblock %}

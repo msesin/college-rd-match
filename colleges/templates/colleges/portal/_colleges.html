@@ -1,0 +1,59 @@
+{% load dash %}{% demo_user as is_demo %}
+{% comment %}The blurb: here, so it changes with the results when they arrive.{% endcomment %}
+<p class="muted small"><b>Fit</b> is how well a college suits you, from how its programs match the majors
+you want, how well you match what it looks for in a student, and how your SAT compares with its students' scores. The higher,
+the better. It is not your chance of admission. UGS assumes every college gives you a similar chance. <b>UGS students applying</b> is how many UGS students have locked in a list with that
+college. Click a college's name for the details.</p>
+{% if newest.status == "pending" %}
+<div class="notice pending"><div class="spinner"></div><div>AI is reviewing your {% if shown %}updated {% endif %}application
+against every college.{% if shown %} Until it is done, you see your previous results.{% endif %} This takes a minute
+or two. You can leave this page, and your results will be here when you come back.</div></div>
+{% elif newest.status == "failed" %}
+<div class="errors">We could not prepare your {% if shown %}updated {% endif %}results this time.
+{% if paused %}The review is paused for a short while, and UGS college counseling has been told. Please try again in
+half an hour.{% elif retries_left %}<form method="post" action="{% url 'portal_retry' %}" style="display:inline">{% csrf_token %}<button class="secondary small-btn">Try again</button></form>
+{% else %}UGS college counseling has been told and will look into it. You can try again tomorrow.{% endif %}</div>
+{% elif not shown %}
+<div class="notice">{% if is_demo %}The demo's results are not ready yet. Please try again later.{% else %}Your application is submitted.
+Your results will appear here once UGS college counseling turns on the AI review.{% endif %}</div>
+{% endif %}
+{% if overview %}<section class="card glance" style="padding:14px 16px">
+  <h2>Your application at a glance</h2>
+  <p style="margin:0">{{ overview|niche_hints }}</p>
+</section>{% endif %}
+<div class="board" data-locked="{% if locked %}1{% endif %}">
+  <section class="card" style="padding:14px 16px">
+    <h2>Your colleges <span class="muted small" style="font-weight:400">({{ mine|length }}{% if mine|length < n_recommended %}, UGS college counseling recommends {{ n_recommended }}{% endif %}, at most {{ n_choices }})</span></h2>
+    {% if not locked %}<p class="small muted" style="margin:0 0 8px">Move colleges between your list and "Consider these" with the buttons, or drag them from one to the other. Drag a college up or down in your list to change its place.</p>{% endif %}
+    <div class="tablewrap" data-drop="add"><table class="results mylist">
+      <thead><tr><th>College</th><th>Fit</th><th>Comments on the fit</th><th class="center">UGS students applying</th>{% if not locked %}<th></th>{% endif %}</tr></thead>
+      <tbody>{% for x in mine %}<tr {% include "colleges/portal/_item_attrs.html" %}>
+        <td style="min-width:150px"><button type="button" class="linklike" data-open>{{ x.name }}</button><div class="small muted">{{ x.where }}</div></td>
+        <td>{% if x.label %}<span class="lk low">{{ x.label }}</span>{% elif not x.fit %}<span class="lk none" title="Not rated yet">{% if newest.status == "pending" %}…{% else %}—{% endif %}</span>{% endif %}
+          {% if x.fit is not None %}<div class="fitline"><span class="fit {{ x.fit|fit_class }}">Fit <b>{{ x.fit }}</b></span></div>{% endif %}
+          {% if x.weaker_fit %}<div class="small muted">A weaker fit, see the comment</div>{% endif %}
+          {% if x.reasons %}<div class="small muted">{{ x.reasons|capfirst }}</div>{% endif %}</td>
+        <td class="small">{{ x.comment|niche_hints }}</td>
+        <td class="center">{{ x.applying }}</td>
+        {% if not locked %}<td>{% include "colleges/portal/_move.html" with action="remove" %}</td>{% endif %}
+      </tr>{% empty %}<tr><td colspan="5" class="muted">No colleges yet. Add some from "Consider these".</td></tr>{% endfor %}</tbody>
+    </table></div>
+    {% if locked %}
+    <div class="lockbar locked"><span>✓ Locked in on {{ student.choices_locked_at|date:"F j" }}. UGS college counseling sees that you
+    are applying to these {{ mine|length }} college{{ mine|length|pluralize }}.</span>
+    <form method="post" action="{% url 'portal_lock' %}" class="lockform">{% csrf_token %}<input type="hidden" name="action" value="unlock"><button class="secondary">Unlock to edit</button></form></div>
+    {% else %}
+    <div class="lockbar"><span class="small muted">Done choosing? Lock in your list to tell UGS college counseling that you are
+    applying to these colleges. You can unlock it and change it at any time.</span>
+    <form method="post" action="{% url 'portal_lock' %}" class="lockform">{% csrf_token %}<input type="hidden" name="action" value="lock"><button class="primary"{% if not mine %} disabled{% endif %}>Lock in your choices</button></form></div>
+    {% endif %}
+  </section>
+  <aside class="card" style="padding:14px 16px" data-drop="remove">
+    <h2>Consider these</h2>
+    <div class="small muted">Your {{ n_consider }} best fits among the colleges not on your list, best first.
+    Click a college for the details.</div>
+    {% if consider %}<ol class="consider">{% for x in consider %}<li {% include "colleges/portal/_item_attrs.html" %}><button type="button" class="linklike" data-open>{{ x.name }}</button><span class="fit {{ x.fit|fit_class }}">Fit <b>{{ x.fit }}</b></span>{% if not locked %}{% include "colleges/portal/_move.html" with action="add" %}{% endif %}</li>{% endfor %}</ol>
+    {% elif shown %}<p class="small muted">Every college we would recommend is on your list.</p>
+    {% else %}<p class="small muted">Shows up when the AI has reviewed your application.</p>{% endif %}
+  </aside>
+</div>

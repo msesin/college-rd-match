@@ -4,5 +4,31 @@
 # (e.g. 129-146-10-20.sslip.io for 129.146.10.20) if you have no domain.
 dashboard.example.com {
     encode gzip
-    reverse_proxy 127.0.0.1:8001
+    # At most 10 files of 10 MB in one upload, with room for the form (decision 82)
+    request_body {
+        max_size 120MB
+    }
+    # do not say which server software runs the site (decision 92)
+    reverse_proxy 127.0.0.1:8001 {
+        header_down -Server
+    }
+
+    # When the site does not answer (a restart, or it is down), a short page instead of a blank "502 Bad Gateway"
+    # (decision 78). Only Caddy's own errors land here: the site's error pages pass through unchanged.
+    # No curly braces in the page: Caddy would read them as placeholders.
+    handle_errors 502 503 504 {
+        header Content-Type "text/html; charset=utf-8"
+        header Cache-Control "no-store"
+        respond <<HTML
+            <!doctype html>
+            <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+            <title>Updating the site</title></head>
+            <body style="margin:0; background:#f7f7f4; color:#1f2328; font:16px/1.5 system-ui, -apple-system, 'Segoe UI', sans-serif">
+            <div style="max-width:520px; margin:12vh auto 0; padding:28px 24px; background:#fff; border:1px solid #e3e3dc; border-radius:12px">
+            <h1 style="font-size:22px; margin:0 0 12px">We're updating the site</h1>
+            <p style="margin:0">Press your browser's <b>Back</b> button and try again in a few seconds — your answers are
+            still there.</p>
+            </div></body></html>
+            HTML 503
+    }
 }

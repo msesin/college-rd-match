@@ -6,13 +6,13 @@ from django.db import migrations, models
 def gender_to_pronouns(apps, schema_editor):
     Student = apps.get_model("colleges", "Student")
     for old, new in (("female", "she"), ("male", "he")):
-        Student.objects.filter(gender=old).update(pronouns=new)
+        Student.objects.using(schema_editor.connection.alias).filter(gender=old).update(pronouns=new)
 
 
 def pronouns_to_gender(apps, schema_editor):
     Student = apps.get_model("colleges", "Student")
     for old, new in (("she", "female"), ("he", "male")):
-        Student.objects.filter(pronouns=old).update(gender=new)
+        Student.objects.using(schema_editor.connection.alias).filter(pronouns=old).update(gender=new)
 
 
 class Migration(migrations.Migration):

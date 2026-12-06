@@ -1,0 +1,131 @@
+{% extends "colleges/staff/base.html" %}
+{% load dash %}
+{% block title %}Match{% endblock %}
+{% block content %}
+<h1>Match</h1>
+{% if demo %}
+<p class="muted small">How the matching works. For every college, the platform first checks the basics (the SAT, the
+Duolingo English Test, the majors offered, women's colleges). Then it gives each college a fit out of 10. Up to 3 points
+are for its programs in the student's majors, up to 4 for how well it matches what the student writes about
+themselves, and up to 3 for the student's SAT against its admitted students (only where the student sends a score).
+The student sees the fit and a short comment. "Consider these" are the best fits not on the student's list, and a
+college where no UGS student was admitted in recent years is not in its first 10.</p>
+{% else %}
+<details class="small muted"><summary>How the matching works</summary>
+<p>The code checks every college on UGS's list and every college the student typed in (gender,
+SAT, DET, majors). The fit out of 10 is majors (3 points) and vibe (4), scored by Claude ({{ model }}) without the
+grades, scores or UGS's results, plus the SAT (3 points, worked out in code from the college's 25th-75th percentile
+range and counted only where the student sends a score of 1400 or more). The student sees the fit and a comment, never
+a chance of admission. A college on their list that failed a check is "Not advised". "Consider these" lists the
+{{ n_consider }} best fits not on the list. A college with no UGS admit in 2022-2025 is not in the first 10 (the
+student sees a grey note on it). The academic strength is for counselors only.</p></details>
+{% endif %}
+
+{% if students %}
+<form method="get" class="toolbar">
+  <label>Student <select name="student" onchange="this.form.submit()">{% for st, name in students %}<option value="{{ st.code }}" {% if student and st.pk == student.pk %}selected{% endif %}>{{ name|default:st.code }}</option>{% endfor %}</select></label>
+</form>
+
+{% if student %}
+<h2>{{ student_name|default:student.code }} <span class="muted small">{{ student.code }}</span>
+  {% include "colleges/staff/_status.html" with s=student %}</h2>
+{% if not demo %}<div class="toolbar small">
+  {% if shown %}<span>Evaluated {{ shown.created_at|date:"M j, H:i" }}{% if shown.error %} · <span class="badge l2">{{ shown.error }}</span>{% endif %}</span>
+  {% else %}<span class="muted">Not evaluated yet.</span>{% endif %}
+  {% if newest %}<span class="badge {% if newest.status == 'failed' %}required{% else %}l2{% endif %}">{% if newest.status == "pending" %}A new evaluation is running (started {{ newest.created_at|date:"H:i" }}){% else %}The last run failed: {{ newest.error }}{% endif %}</span>{% endif %}
+  {% if available %}<form method="post" action="{% url 'match_rerun' student.code %}" style="margin:0">{% csrf_token %}<button class="secondary" onclick="return confirm('Ask the AI again for this student? It takes a minute or two and costs about one cent.')">Run again</button></form>
+  {% else %}<span class="muted">The AI is off for this student (no key, a real student while ALLOW_STUDENT_DATA_TO_AI is off, or a sample student while the AI is off).</span>{% endif %}
+</div>{% elif not shown %}<p class="muted">No results for this student.</p>{% endif %}
+
+{% if shown %}
+{% if overview %}<p data-tour="overview"><b>Your application at a glance</b> <span class="muted small">(what the student reads first)</span><br>{{ overview|niche_hints }}</p>{% endif %}
+<p><b>Academic strength</b> <span class="muted small">(for counselors only, not used by the matching)</span><b>:</b> {{ shown.get_academic_level_display|default:"—" }} <span class="muted">{{ shown.academic_reason }}</span></p>
+{% if fit_run and not demo %}
+<p class="small"><b>Achievements</b> <span class="muted">Claude sorts out each achievement the student wrote (what kind, the stage
+reached, the result), and the code decides what it counts as. Under each one are the student's own words.</span></p>
+<ul class="small">{% for a in achievements %}<li><b>{{ a.name }}</b>: {{ a.kind }}, {{ a.stage }} stage{% if a.result %}, {{ a.result }}{% endif %}{% if a.impact %}, impact: {{ a.impact }}{% endif %}
+  → counts as <b>{{ a.level }}</b> <span class="muted">({{ a.why }})</span>{% if a.quote %}<br><span class="muted">Student wrote: “{{ a.quote }}”</span>{% endif %}</li>{% empty %}<li class="muted">None listed.</li>{% endfor %}</ul>
+{% if fit_run.notes %}<p class="small"><b>Notes:</b> <span class="muted">{{ fit_run.notes|join:"; " }}</span></p>{% endif %}
+{% endif %}
+
+<h3>The student's list ({{ mine|length }}), as they see it</h3>
+<p class="small muted">The student sees the coloured fit. The grey lines under it and "For counselors" under the
+comment are only on this page.</p>
+<div class="tablewrap" style="max-height:none" data-tour="list"><table>
+<thead><tr><th class="num">#</th><th>College</th><th>Fit</th><th>Comment on the fit</th>{% if not demo %}<th class="center" title="The college's place among all the colleges, by fit">Place by fit</th>{% endif %}<th class="center">UGS students applying</th></tr></thead>
+<tbody>{% for x in mine %}<tr><td class="num">{{ forloop.counter }}</td><td><b>{{ x.name }}</b><div class="small muted">{{ x.where }}</div></td>
+  <td>{% include "colleges/staff/_fit_cell.html" %}</td>
+  <td class="small">{% include "colleges/staff/_comment.html" %}</td>{% if not demo %}<td class="center">{{ x.rank|default:"—" }}</td>{% endif %}<td class="center">{{ x.applying }}</td></tr>
+{% empty %}<tr><td colspan="6" class="muted">No colleges on the list.</td></tr>{% endfor %}</tbody>
+</table></div>
+
+<h3>Consider these ({{ consider|length }}), as the student sees them</h3>
+<div class="tablewrap" style="max-height:none" data-tour="consider"><table>
+<thead><tr><th class="num">#</th><th>College</th><th>Fit</th><th>Comment on the fit</th><th class="center">UGS students applying</th></tr></thead>
+<tbody>{% for x in consider %}<tr><td class="num">{{ forloop.counter }}</td><td><b>{{ x.name }}</b><div class="small muted">{{ x.where }}</div></td>
+  <td>{% include "colleges/staff/_fit_cell.html" %}</td>
+  <td class="small">{% include "colleges/staff/_comment.html" %}</td><td class="center">{{ x.applying }}</td></tr>
+{% empty %}<tr><td colspan="5" class="muted">None.</td></tr>{% endfor %}</tbody>
+</table></div>
+
+{% if not demo %}
+<details open><summary><b>Every college, best fit first ({{ all_ratings|length }})</b>
+  <span class="muted small">(click ↕ to sort. "Not kept" colleges failed a check and are never suggested)</span></summary>
+<div class="tablewrap" style="max-height:none"><table id="all-ratings">
+<thead><tr><th class="center">Place <button type="button" class="sort" data-col="0">↕</button></th>
+  <th>College <button type="button" class="sort" data-col="1">↕</button></th>
+  <th>Fit <button type="button" class="sort on" data-col="2">↓</button></th>
+  <th class="center">On the list <button type="button" class="sort" data-col="3">↕</button></th>
+  <th>Comment <button type="button" class="sort" data-col="4">↕</button></th></tr></thead>
+<tbody>{% for r in all_ratings %}<tr>
+  <td class="center" data-sort="{{ r.fit_rank|default:999 }}">{{ r.fit_rank|default:"—" }}</td>
+  <td data-sort="{{ r.name|lower }}">{{ r.name }}{% if not r.college_id %} <span class="muted small">(typed in · facts by AI)</span>{% endif %}</td>
+  <td data-sort="{{ r.fit_rank|default:999|stringformat:'03d' }}">{% if r.label %}<span class="lk low">{{ r.label }}</span> {% endif %}{% if r.fit_value is not None %}<span class="fit {{ r.fit_value|fit_class }}">Fit <b>{{ r.fit_value }}</b></span>{% elif not r.label %}<span class="lk none">{% if r.excluded %}Not kept{% else %}not rated{% endif %}</span>{% endif %}{% if r.details.moved %}<div class="small moved">{{ r.details.moved|capfirst }}</div>{% endif %}{% include "colleges/staff/_fit_detail.html" with rating=r %}</td>
+  <td class="center" data-sort="{% if r.pk in listed %}0{% else %}1{% endif %}">{% if r.pk in listed %}✓{% endif %}</td>
+  <td class="small" data-sort="{{ r.comment|length }}">{{ r.comment|niche_hints }}{% if r.details.reason %}<div class="small muted" style="margin-top:4px">For counselors (the AI's reason for the fit). {{ r.details.reason }}</div>{% endif %}</td></tr>{% endfor %}</tbody>
+</table></div>
+</details>
+
+<details><summary><b>What was sent about the student</b> <span class="muted small">(no name or contacts. The instructions and every college's vibe and majors come before it, see docs/matching.md)</span></summary>
+<pre>{{ shown.sent }}</pre>
+</details>
+{% endif %}
+{% endif %}
+
+{% if not demo %}
+<details><summary class="muted">Runs for this student ({{ runs|length }})</summary>
+<table class="small" style="width:auto"><thead><tr><th>Started</th><th>Engine</th><th>Why</th><th>Status</th><th>Model</th><th>Error</th></tr></thead>
+<tbody>{% for m in runs %}<tr><td>{{ m.created_at|date:"M j, H:i:s" }}</td><td>{{ m.engine }}{% if m.response.prompt_version %} v{{ m.response.prompt_version }}{% endif %}</td><td>{{ m.reason }}</td><td>{{ m.get_status_display }}</td><td>{{ m.model }}</td><td class="muted">{{ m.error }}</td></tr>{% endfor %}</tbody>
+</table>
+</details>
+{% endif %}
+{% endif %}
+{% else %}
+<p class="muted">No results yet. They appear when students submit their applications.{% if not demo %} For the fictional
+sample students, run <code>python manage.py run_matching --sample</code>.{% endif %}</p>
+{% endif %}
+{% endblock %}
+{% block head %}<style> th .sort { border:none; background:none; color:var(--muted); padding:0 0 0 4px; cursor:pointer; font-size:12px; }
+th .sort.on { color:var(--accent); } </style>{% endblock %}
+{% block scripts %}
+<script>
+// Sort the table of every college by a column (click again to reverse); empty cells last.
+(() => {
+  const table = document.getElementById('all-ratings');
+  if (!table) return;
+  let state = {col: 2, dir: 1};
+  table.querySelectorAll('th .sort').forEach(btn => btn.addEventListener('click', () => {
+    const col = +btn.dataset.col;
+    state = {col, dir: state.col === col ? -state.dir : 1};
+    table.querySelectorAll('th .sort').forEach(b => { b.classList.remove('on'); b.textContent = '↕'; });
+    btn.classList.add('on'); btn.textContent = state.dir > 0 ? '↓' : '↑';
+    const body = table.tBodies[0];
+    [...body.rows].sort((a, b) => {
+      const x = a.cells[col].dataset.sort, y = b.cells[col].dataset.sort;
+      const nx = parseFloat(x), ny = parseFloat(y);
+      return ((!isNaN(nx) && !isNaN(ny)) ? nx - ny : x.localeCompare(y)) * state.dir;
+    }).forEach(r => body.appendChild(r));
+  }));
+})();
+</script>
+{% endblock %}

@@ -1,4 +1,7 @@
-"""Majors graph, written in code.
+"""Majors graph, written in code (from the first version, brought back for the "fit" engine; decision 73).
+
+Used to match a student's majors (free text) with the majors each college offers (CollegeProgram: IPEDS and Niche
+names), to find similar majors, and to tell which school subjects belong to a major (the academic level).
 
 Nodes are majors: one name each, plus the other names the same major goes by. Edges say how well
 a strong program in one major serves a student who wants the other:
@@ -260,6 +263,25 @@ def neighbours(name, min_sim=0.2):
 
 
 def relevant_subjects(name):
-    """School subject groups that matter for a major (see sources/transcript.py), or []."""
+    """School subject groups that matter for a major (SUBJECT_GROUPS), or []."""
     n = node(name)
     return MAJORS[n][2] if n else []
+
+
+# School subjects -> the groups MAJORS lists as relevant; the first match wins ("English A Literature" is
+# literature).
+SUBJECT_GROUPS = [
+    ("math", r"math|algebra|geometry|calculus|statistic"), ("physics", r"physic"), ("chemistry", r"chemi"),
+    ("biology", r"biolog"), ("computer science", r"comput|informatic|programming|\bict\b"),
+    ("economics", r"econom|business"), ("psychology", r"psycholog"), ("history", r"histor"),
+    ("government", r"government|politic|\blaw\b|civics|jurisprudence"), ("geography", r"geograph"),
+    ("literature", r"literat"), ("english", r"english"),
+    ("languages", r"language|spanish|french|german|latin|chinese|polish"),
+    ("arts", r"\bart\b|\barts\b|music|design|drawing"),
+]
+
+
+def subject_group(name):
+    """The group of a school subject ("Algebra" -> "math"), or None."""
+    key = (name or "").lower()
+    return next((g for g, rx in SUBJECT_GROUPS if re.search(rx, key)), None)

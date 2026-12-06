@@ -13,11 +13,11 @@ NEW = ("How many UGS students have this college on their list (submitted forms),
 
 
 def forwards(apps, schema_editor):
-    apps.get_model("colleges", "ColumnSetting").objects.filter(key="ugs_applicants", description=OLD).update(description=NEW)
+    apps.get_model("colleges", "ColumnSetting").objects.using(schema_editor.connection.alias).filter(key="ugs_applicants", description=OLD).update(description=NEW)
 
 
 def backwards(apps, schema_editor):
-    apps.get_model("colleges", "ColumnSetting").objects.filter(key="ugs_applicants", description=NEW).update(description=OLD)
+    apps.get_model("colleges", "ColumnSetting").objects.using(schema_editor.connection.alias).filter(key="ugs_applicants", description=NEW).update(description=OLD)
 
 
 class Migration(migrations.Migration):

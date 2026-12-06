@@ -11,6 +11,7 @@ https://docs.djangoproject.com/en/6.1/ref/settings/
 """
 
 import os
+import sys
 import time
 from pathlib import Path
 
@@ -63,6 +64,7 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    "django.middleware.csp.ContentSecurityPolicyMiddleware",   # SECURE_CSP below (decision 92)
     "whitenoise.middleware.WhiteNoiseMiddleware",  # serves static files (admin CSS) from gunicorn
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
@@ -103,8 +105,21 @@ DATABASES = {
     "default": {
         "ENGINE": "django.db.backends.sqlite3",
         "NAME": DATA_DIR / "db.sqlite3",
-    }
+        # Wait up to 30 seconds for another writer (the nightly backup, the demo reset, the AI's background runs)
+        # before "database is locked"; the default 5 was too short while the backup copies the database.
+        "OPTIONS": {"timeout": 30},
+    },
+    # The demo's data, rebuilt daily; each demo visitor reads and writes their own copy of it (sources/demo_admin.py,
+    # decisions 77, 83, 88, 89). Always SQLite, whatever "default" is.
+    "demo": {
+        "ENGINE": "django.db.backends.sqlite3",
+        "NAME": DATA_DIR / "demo_admin.sqlite3",
+        "OPTIONS": {"timeout": 30},
+    },
 }
+DATABASE_ROUTERS = ["sources.demo_admin.DemoRouter"]
+# Each demo visitor's private copy of the demo's data, deleted at "Start over", log out, or a week unused (decision 89)
+DEMO_SESSIONS_DIR = DATA_DIR / "demo_sessions"
 
 
 # Password validation
@@ -176,17 +191,71 @@ LOGIN_REDIRECT_URL = "/"
 LOGOUT_REDIRECT_URL = "/login/"
 # Student uploads (transcripts): max size per file
 STUDENT_UPLOAD_MAX_MB = 10
-# Beta: a notice on every student page that college rules and expectations may have changed (BETA_NOTICE=0 hides it).
-BETA_NOTICE = os.environ.get("BETA_NOTICE", "1") == "1"
+# Password guesses are limited before Django checks the password (sources/accounts.py, decision 84)
+AUTHENTICATION_BACKENDS = ["sources.accounts.LoginLimit", "django.contrib.auth.backends.ModelBackend"]
+# A backstop behind the portal's own limit (views_portal.FILES_PER_UPLOAD): a request with more files is refused.
+DATA_UPLOAD_MAX_NUMBER_FILES = 20
 
-# After a student submits, ask Gemini for their ratings in the background (sources/student_ai.py).
-STUDENT_AI_ON_SUBMIT = True
+# Counters shared by the site's processes (sign-up email limits): a file cache in data/; in memory for tests.
+CACHES = {
+    "default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"},
+    "throttle": {"BACKEND": "django.core.cache.backends.filebased.FileBasedCache", "LOCATION": DATA_DIR / "cache"}
+    if sys.argv[1:2] != ["test"] else {"BACKEND": "django.core.cache.backends.locmem.LocMemCache", "LOCATION": "throttle"},
+}
 
-# External sources
-HUBSPOT_ACCESS_TOKEN = os.environ.get("HUBSPOT_ACCESS_TOKEN", "")
-CDS_DIR = DATA_DIR / "Common Data Sets"
+# The AI evaluates a student in a background thread after they submit (sources/ai_common.py); True runs it right
+# away instead (tests).
+AI_MATCH_INLINE = False
+# The fit engine's rules the team edits (sources/matching_rules.py): applicant_strength.json, matching_groups.json,
+# international_olympiads.json.
+MATCHING_RULES_DIR = DATA_DIR
+# "Lock in your choices" emails this address (UGS college counseling), if set.
+COUNSELING_EMAIL = os.environ.get("COUNSELING_EMAIL", "")
+# The team's Google Sheet gets the locked-in lists and each student's progress (sources/sheets.py, decision 85), with
+# GOOGLE_SHEETS_KEY_FILE and GOOGLE_SHEET_ID in .env. Never from tests.
+SHEETS_SYNC = sys.argv[1:2] != ["test"]
+
 STUDENT_FILES_DIR = DATA_DIR / "students"
 
+# Errors go to the server's log (sudo journalctl -u ugs) and, as Telegram alerts, to the alert chat shared with
+# news-tracker (sources/alerts.py, docs/alerts.md): pages that crashed and errors in sources/ (the AI, transcripts).
+# Alerts are sent only on the server: not with DJANGO_DEBUG=1, not in tests, not without ALERT_BOT_TOKEN.
+ALERTS = not DEBUG and sys.argv[1:2] != ["test"]
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "filters": {"on_server": {"()": "django.utils.log.RequireDebugFalse"}},  # with DEBUG, Django prints them itself
+    "handlers": {
+        "log": {"class": "logging.StreamHandler"},
+        "server_log": {"class": "logging.StreamHandler", "filters": ["on_server"]},
+        "telegram": {"class": "sources.alerts.TelegramHandler", "level": "ERROR"},
+    },
+    "loggers": {
+        "django.request": {"handlers": ["server_log", "telegram"], "level": "ERROR"},
+        "sources": {"handlers": ["log", "telegram"], "level": "WARNING"},
+    },
+}
+
+
+# Content Security Policy (decision 92), everywhere so the laptop sees what the server sends. Pages may load and
+# talk only to this site: no script, style, image, font or connection from another site, no page of another site
+# framing ours, no form posting elsewhere. A script that got in some other way could not send data out through
+# those. Inline scripts and styles stay allowed (the pages are built with them); Django's escaping keeps visitors'
+# text from becoming one.
+from django.utils.csp import CSP  # noqa: E402
+
+SECURE_CSP = {
+    "default-src": [CSP.SELF],
+    "script-src": [CSP.SELF, CSP.UNSAFE_INLINE],
+    "style-src": [CSP.SELF, CSP.UNSAFE_INLINE],
+    "img-src": [CSP.SELF, "data:"],
+    "font-src": [CSP.SELF],
+    "connect-src": [CSP.SELF],
+    "object-src": [CSP.NONE],
+    "base-uri": [CSP.NONE],
+    "form-action": [CSP.SELF],
+    "frame-ancestors": [CSP.NONE],
+}
 
 # Behind the HTTPS reverse proxy on the server (DEBUG is off there).
 if not DEBUG:
@@ -196,5 +265,5 @@ if not DEBUG:
     SECURE_HSTS_SECONDS = int(os.environ.get("DJANGO_HSTS_SECONDS", "0"))  # raise once HTTPS works (see docs/deploy.md)
     SECURE_CONTENT_TYPE_NOSNIFF = True
 
-# The app sends no email; Django 6.1 warns about the development mail backend in its default settings.
+# Django 6.1 warns about the development mail backend in its default settings.
 SILENCED_SYSTEM_CHECKS = ["mail.E001"]

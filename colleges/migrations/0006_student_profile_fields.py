@@ -4,7 +4,7 @@ from django.db import migrations, models
 
 
 def drop_transcript_req_column(apps, schema_editor):
-    apps.get_model("colleges", "ColumnSetting").objects.filter(key="transcript_req").delete()
+    apps.get_model("colleges", "ColumnSetting").objects.using(schema_editor.connection.alias).filter(key="transcript_req").delete()
 
 
 class Migration(migrations.Migration):

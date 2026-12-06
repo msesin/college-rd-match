@@ -1,0 +1,10 @@
+{% load dash %}{% if rating %}{% with d=rating.details %}{% if demo and d.parts %}<div class="small muted">Fit {{ d.fit }} of 10: majors {{ d.parts.major|floatformat:1 }} of 3, vibe {{ d.parts.vibe|floatformat:1 }} of 4, SAT {% if d.parts.sat is None %}not counted{% else %}{{ d.parts.sat|floatformat:1 }} of 3{% endif %}</div>
+{% if d.majors %}<div class="small muted">Majors: {{ d.majors|niche_hints }}</div>{% endif %}
+{% if d.notes %}<div class="small muted">{{ d.notes|join:"; "|capfirst }}</div>{% endif %}
+<div class="small muted">UGS students admitted 2022-2025: {{ d.ugs_admits|default:0 }}</div>
+{% else %}{% if d.parts %}<div class="small muted">{{ d.fit }}/10 = majors {{ d.parts.major|floatformat:2 }}/3 + vibe {{ d.parts.vibe|floatformat:2 }}/4 + SAT {% if d.parts.sat is None %}not counted{% else %}{{ d.parts.sat|floatformat:2 }}/3{% endif %}{% if d.batch_fits %} · batches {{ d.batch_fits|join:", " }}{% endif %}</div>
+<div class="small muted">Major scores {{ d.major_scores|join:", " }}{% if d.vibe %} · values {{ d.vibe.values }}, activities {{ d.vibe.activities }}, achievements {{ d.vibe.achievements }}, learning {{ d.vibe.learning }}, community {{ d.vibe.community }} (of 20){% endif %}{% if d.major_place %} · major score #{{ d.major_place }}{% endif %} · UGS 2022-25: {{ d.ugs_admits|default:0 }}</div>
+{% else %}<div class="small muted">No fit{% if d.major_place %} · major score #{{ d.major_place }}{% endif %} · UGS 2022-25: {{ d.ugs_admits|default:0 }}</div>{% endif %}
+{% if d.majors %}<div class="small muted">Majors: {{ d.majors }}</div>{% endif %}
+{% if d.notes %}<div class="small muted">Notes: {{ d.notes|join:"; " }}</div>{% endif %}{% endif %}
+{% if d.reasons and not shown_to_student %}<div class="small" style="color:#9b1c1c">Fails: {{ d.reasons|join:"; " }}</div>{% endif %}{% endwith %}{% endif %}

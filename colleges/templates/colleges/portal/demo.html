@@ -1,0 +1,43 @@
+{% extends "colleges/portal/base.html" %}
+{% block title %}Demo{% endblock %}
+{% block content %}
+<h1>Try the demo</h1>
+<p class="muted">Two demos, one for each side of the platform. Everything in them is fictional, and they show results
+saved in advance without asking the AI. You get your own copy, which stays as you leave it. "Start over" in the banner
+brings back the original. A short guided tour is offered when you arrive, and you can skip it.</p>
+
+<div class="card demo-door">
+  <h2>The student's side</h2>
+  <p class="small muted">Fill in the application as one of five sample students, submit it and see their colleges,
+  each with a fit out of 10 and a comment. Then try "Consider these", move colleges and lock in the list.</p>
+  <p class="demo-login">Username <code>{{ student_login.0 }}</code> &nbsp; Password <code>{{ student_login.1 }}</code></p>
+  <form method="post" action="{% url 'login' %}">{% csrf_token %}
+    <input type="hidden" name="username" value="{{ student_login.0 }}">
+    <input type="hidden" name="password" value="{{ student_login.1 }}">
+    <input type="hidden" name="next" value="/portal/">
+    <button class="primary">Open the student demo</button>
+  </form>
+</div>
+
+<div class="card demo-door">
+  <h2>The counselors' side</h2>
+  <p class="small muted">The colleges table, where every cell can be edited and keeps its history, the students and
+  their applications, and the Match tab, which shows what each student sees and how each fit was made.</p>
+  <p class="demo-login">Username <code>{{ staff_login.0 }}</code> &nbsp; Password <code>{{ staff_login.1 }}</code></p>
+  <form method="post" action="{% url 'login' %}">{% csrf_token %}
+    <input type="hidden" name="username" value="{{ staff_login.0 }}">
+    <input type="hidden" name="password" value="{{ staff_login.1 }}">
+    <input type="hidden" name="next" value="/">
+    <button class="primary">Open the counselors' demo</button>
+  </form>
+</div>
+
+<p class="small muted">Real students sign up with the email address UGS has for them
+(<a href="{% url 'register' %}">get a sign-in link by email</a>). UGS college counselors log in with an account an
+admin creates for them (<a href="{% url 'login' %}">log in</a>). Please don't type anything real into the demos.</p>
+{% endblock %}
+{% block head %}<style>
+  .demo-door h2 { margin-top:0; }
+  .demo-login { margin:10px 0 12px; font-size:14px; }
+  .demo-login code { background:var(--tint, #f1f6fe); border:1px solid var(--line); border-radius:6px; padding:2px 7px; font-size:14px; }
+</style>{% endblock %}

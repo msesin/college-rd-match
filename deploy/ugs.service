@@ -10,9 +10,18 @@ Group=ubuntu
 WorkingDirectory=/home/ubuntu/ugs-rd-matching
 # Port 8001 is only reachable from the server itself; the web server (Caddy/nginx) passes requests to it.
 # If your other project already uses 8001, pick another port here and in the Caddy/nginx file.
-ExecStart=/home/ubuntu/ugs-rd-matching/.venv/bin/gunicorn config.wsgi:application --bind 127.0.0.1:8001 --workers 2 --timeout 120
+# --threads 4: each process answers 4 requests at once (decision 82), so a page that waits on Claude (reading a
+# transcript) neither holds up other visitors nor is cut off at --timeout, which then only catches a frozen process.
+ExecStart=/home/ubuntu/ugs-rd-matching/.venv/bin/gunicorn config.wsgi:application --bind 127.0.0.1:8001 --workers 2 --threads 4 --timeout 120
+# sudo systemctl reload ugs: new workers start with the new code and .env, the old ones finish their requests first,
+# so nobody gets an error (decision 78). A full restart is needed only after changing this file.
+ExecReload=/bin/kill -HUP $MAINPID
 Restart=on-failure
 RestartSec=3
+# Telegram alerts (docs/alerts.md): when the site stops other than on purpose, and when it is back. The "-" means a
+# failed alert never fails the service.
+ExecStartPost=-/home/ubuntu/ugs-rd-matching/.venv/bin/python /home/ubuntu/ugs-rd-matching/deploy/service_alerts.py started ugs.service
+ExecStopPost=-/home/ubuntu/ugs-rd-matching/.venv/bin/python /home/ubuntu/ugs-rd-matching/deploy/service_alerts.py stopped ugs.service
 
 [Install]
 WantedBy=multi-user.target

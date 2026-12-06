@@ -1,10 +1,12 @@
 {% comment %}One answer on the review form: the saved value with an Edit button; the input opens on Edit
-(it is always part of the form, so unchanged answers are submitted as they are).{% endcomment %}
+(it is always part of the form, so unchanged answers are submitted as they are). help: text; note: HTML written in
+the template (a link), never anything a student typed. The star is always there, hidden when not needed (the DET's
+follows the school system).{% endcomment %}
 <div class="field{% if f.open %} editing{% endif %}"{% if f.empty %} data-empty="1"{% endif %}>
   <div class="field-head">
-    <label for="{{ f.bf.id_for_label }}">{{ f.bf.label }}{% if f.required %} <span class="req" title="Needed to submit">*</span>{% endif %}</label>
+    <label for="{{ f.bf.id_for_label }}">{{ f.bf.label }} <span class="req" title="Needed to submit"{% if not f.required %} hidden{% endif %}>*</span></label>
     {% if not f.open or not f.empty %}<button type="button" class="edit" data-edit>Edit</button>{% endif %}
   </div>
-  <div class="field-value">{% if f.empty %}<span class="muted">Not given</span>{% elif f.grades %}<table class="grades">{% for subject, grade in f.grades %}<tr><td>{{ subject }}</td><td><b>{{ grade }}</b></td></tr>{% endfor %}</table>{% else %}{{ f.shown|linebreaksbr }}{% endif %}</div>
-  <div class="field-input">{{ f.bf }}{% if f.bf.help_text %}<div class="helptext">{{ f.bf.help_text }}</div>{% endif %}{% if help %}<div class="helptext">{{ help }}</div>{% endif %}{% for e in f.bf.errors %}<div class="errorlist">{{ e }}</div>{% endfor %}</div>
+  <div class="field-value">{% if f.empty %}<span class="muted">Not given</span>{% elif f.grades %}<div class="tablewrap"><table class="grades"><tr class="muted small"><td></td>{% for column in f.grades.0 %}<td>{{ column }}</td>{% endfor %}</tr>{% for subject, level, cells in f.grades.1 %}<tr><td>{{ subject }}{% if level %} <span class="muted small">({{ level }})</span>{% endif %}</td>{% for grade in cells %}<td><b>{{ grade }}</b></td>{% endfor %}</tr>{% endfor %}</table></div>{% else %}{{ f.shown|linebreaksbr }}{% endif %}</div>
+  <div class="field-input">{{ f.bf }}{% if f.bf.help_text %}<div class="helptext">{{ f.bf.help_text }}</div>{% endif %}{% if help %}<div class="helptext">{{ help }}</div>{% endif %}{% if note %}<div class="helptext">{{ note|safe }}</div>{% endif %}{% for e in f.bf.errors %}<div class="errorlist">{{ e }}</div>{% endfor %}</div>
 </div>

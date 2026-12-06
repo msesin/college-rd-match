@@ -1,0 +1,177 @@
+{% extends "colleges/portal/base.html" %}
+{% load dash %}
+{% block title %}My colleges{% endblock %}
+{% block pagewidth %}wide{% endblock %}
+{% block content %}
+<h1>{% if name %}Hi, {{ name }}{% else %}Your colleges{% endif %}</h1>
+{% include "colleges/portal/_tabs.html" with active="colleges" %}
+
+{% if submitted_now %}<div class="notice">Thank you! Your application is submitted.</div>{% endif %}
+{% if updated_now %}<div class="notice">Your application is updated.</div>{% endif %}
+
+<div class="errors" id="list-error"{% if not error %} hidden{% endif %}>{{ error }}</div>
+
+<div id="colleges">{% include "colleges/portal/_colleges.html" %}</div>
+
+<dialog class="college" id="college-dialog" aria-labelledby="d-name"><div class="body">
+  <div class="d-head">
+    <div><h3 id="d-name"></h3><div class="small muted" id="d-where"></div></div>
+    <div class="d-score"><div class="d-label" id="d-lk-title">Fit</div><span id="d-lk" class="lk"></span></div>
+  </div>
+  <div id="d-reasons" class="d-alert" hidden></div>
+  <div class="d-label">Comment</div>
+  <p id="d-comment" class="d-comment"></p>
+  <p id="d-moved" class="d-aside d-note" hidden>No UGS student was admitted here in the last 4 years, so UGS college
+  counseling encourages not to prioritize it despite a decent fit.</p>
+  <p id="d-fit" class="d-aside" hidden></p>
+  <div class="d-meta"><span>UGS students applying</span><b id="d-applying"></b></div>
+  <div class="actions">
+    <button type="button" class="primary" id="d-add">Add to my list</button>
+    <button type="button" class="secondary" id="d-remove">Remove from my list</button>
+    <button type="button" class="secondary" id="d-close">Close</button>
+  </div>
+</div></dialog>
+<script>
+  (() => {
+    const box = document.getElementById('colleges'), errorBox = document.getElementById('list-error');
+    const dialog = document.getElementById('college-dialog'), $ = id => document.getElementById(id);
+    let state = "{{ state|escapejs }}", current = null, dragged = null;
+    const locked = () => !!box.querySelector('.board').dataset.locked;
+
+    function show(error) {
+      errorBox.textContent = error; errorBox.hidden = !error;
+      if (error) errorBox.scrollIntoView({block: 'center', behavior: 'smooth'});
+    }
+    // Send a change (move a college, lock, unlock) and draw the tables again from the answer.
+    async function post(url, data) {
+      if (!data.has('csrfmiddlewaretoken')) data.append('csrfmiddlewaretoken', box.querySelector('[name=csrfmiddlewaretoken]').value);
+      show('');
+      try {
+        const r = await fetch(url, {method: 'POST', body: data, headers: {'Accept': 'application/json'}});
+        const out = await r.json();
+        if (out.html !== undefined) box.innerHTML = out.html;
+        if (out.state) state = out.state;
+        if (!out.ok) show(out.error || 'Something went wrong. Please reload the page.');
+      } catch (e) { show('Something went wrong. Please reload the page.'); }
+    }
+    function move(item, action, position) {
+      const data = new FormData();
+      data.append('action', action); data.append('college', item.dataset.college); data.append('other', item.dataset.other);
+      if (position) data.append('position', position);
+      return post("{% url 'portal_list_change' %}", data);
+    }
+
+    // The buttons in the tables (small forms, so they work without JavaScript too).
+    // getAttribute: form.action would be the input named "action", not the URL.
+    box.addEventListener('submit', e => {
+      const form = e.target;
+      if (!form.matches('.listform, .lockform')) return;
+      e.preventDefault();
+      form.querySelectorAll('button').forEach(b => b.disabled = true);
+      post(form.getAttribute('action'), new FormData(form));
+    });
+
+    // A comment, with a hint on each Niche rank ("Niche #3"): what the number means. Built as text nodes, never HTML.
+    function showComment(el, text) {
+      el.textContent = '';
+      let last = 0;
+      for (const m of text.matchAll(/(?:Niche )?#(\d{1,3})\b/g)) {
+        el.append(text.slice(last, m.index));
+        const hint = document.createElement('abbr');
+        hint.className = 'hint'; hint.tabIndex = 0; hint.textContent = m[0];
+        hint.title = `Niche ranks US colleges in each field. #${m[1]} means one of the ${m[1]} best programs in the country for it`;
+        el.append(hint);
+        last = m.index + m[0].length;
+      }
+      el.append(text.slice(last));
+    }
+
+    // A college's window: the fit, comment, UGS students applying, and the move button.
+    box.addEventListener('click', e => {
+      const open = e.target.closest('[data-open]');
+      if (!open) return;
+      current = open.closest('[data-item]');
+      const d = current.dataset;
+      $('d-name').textContent = d.name; $('d-where').textContent = d.where;
+      // The badge: the fit as a tinted pill, or "Not advised" in light red.
+      const lk = $('d-lk'), fit = parseFloat(d.fit);
+      if (d.label) { lk.textContent = d.label; lk.className = 'lk low'; }
+      else if (d.fit) { lk.textContent = d.fit; lk.className = 'fit big ' + (fit >= 8 ? 'strong' : fit >= 6.5 ? 'good' : 'fair'); }
+      else { lk.textContent = 'Not rated yet'; lk.className = 'lk none'; }
+      $('d-moved').hidden = !d.moved;
+      // What the fit means; it is not a chance of admission, so the window says so.
+      $('d-fit').hidden = !d.fit;
+      $('d-fit').textContent = !d.fit ? '' : 'The fit says how well its programs match the majors you want, how ' +
+        'well you match what it looks for in a student, and how your SAT compares with its students\' scores. It is not ' +
+        'your chance of admission.' + (d.weaker ? ' A weaker fit, see the comment.' : '');
+      $('d-reasons').hidden = !d.reasons; $('d-reasons').textContent = d.reasons ? `UGS does not advise it. It ${d.reasons}.` : '';
+      showComment($('d-comment'), d.comment || 'No comment yet.');
+      $('d-applying').textContent = d.applying;
+      $('d-add').hidden = locked() || !!d.mine; $('d-remove').hidden = locked() || !d.mine;
+      dialog.showModal();
+    });
+    $('d-close').addEventListener('click', () => dialog.close());
+    $('d-add').addEventListener('click', () => { dialog.close(); move(current, 'add'); });
+    $('d-remove').addEventListener('click', () => { dialog.close(); move(current, 'remove'); });
+
+    // Drag a college from one table to the other, or up and down within the student's list (a line shows where it
+    // goes: above or below the row under the pointer).
+    const rowFor = e => { const tr = e.target.closest('.mylist tr[data-item]'); return tr && dragged && dragged.dataset.mine && tr !== dragged ? tr : null; };
+    const clearRows = () => box.querySelectorAll('.drop-above, .drop-below').forEach(r => r.classList.remove('drop-above', 'drop-below'));
+    const zoneFor = e => { const z = e.target.closest('[data-drop]'); return z && dragged && (z.dataset.drop === 'add') !== !!dragged.dataset.mine ? z : null; };
+    box.addEventListener('dragstart', e => {
+      dragged = e.target.closest('[data-item]');
+      if (!dragged) return;
+      dragged.classList.add('dragging');
+      e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', dragged.dataset.name);
+    });
+    box.addEventListener('dragend', () => {
+      if (dragged) dragged.classList.remove('dragging');
+      dragged = null; box.querySelectorAll('.drop-target').forEach(z => z.classList.remove('drop-target')); clearRows();
+    });
+    box.addEventListener('dragover', e => {
+      const row = rowFor(e);
+      if (row) {
+        e.preventDefault(); clearRows();
+        const r = row.getBoundingClientRect();
+        row.classList.add(e.clientY < r.top + r.height / 2 ? 'drop-above' : 'drop-below');
+        return;
+      }
+      const z = zoneFor(e); if (z) { e.preventDefault(); z.classList.add('drop-target'); }
+    });
+    box.addEventListener('dragleave', e => {
+      const z = e.target.closest('[data-drop]');
+      if (z && !z.contains(e.relatedTarget)) z.classList.remove('drop-target');
+    });
+    box.addEventListener('drop', e => {
+      const row = rowFor(e);
+      if (row) {
+        e.preventDefault();
+        const below = row.classList.contains('drop-below'), item = dragged;
+        clearRows();
+        const others = [...box.querySelectorAll('.mylist tr[data-item]')].filter(r => r !== item);
+        move(item, 'move', others.indexOf(row) + (below ? 1 : 0) + 1);
+        return;
+      }
+      const z = zoneFor(e);
+      if (!z) return;
+      e.preventDefault();
+      const item = dragged;
+      box.querySelectorAll('.drop-target').forEach(x => x.classList.remove('drop-target'));
+      move(item, z.dataset.drop);
+    });
+
+    // Live: the AI's results arriving, other students locking in their lists. Check every 15 seconds; not in the
+    // demo, where nothing can arrive (its copy of the data is the visitor's own), so an open demo tab asks nothing.
+    {% demo_user as is_demo %}{% if not is_demo %}setInterval(async () => {
+      if (document.hidden || dialog.open || dragged) return;
+      try {
+        const r = await fetch("{% url 'portal_colleges_state' %}", {headers: {'Accept': 'application/json'}});
+        if (!r.ok || (await r.json()).state === state) return;
+        const out = await (await fetch("{% url 'portal_colleges' %}?fragment=1", {headers: {'Accept': 'application/json'}})).json();
+        box.innerHTML = out.html; state = out.state;
+      } catch (e) {}
+    }, 15000);{% endif %}
+  })();
+</script>
+{% endblock %}

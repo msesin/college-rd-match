@@ -1,0 +1,5 @@
+{% comment %}Move a college between the student's list and "Consider these" (works without JavaScript too).{% endcomment %}
+<form method="post" action="{% url 'portal_list_change' %}" class="listform">{% csrf_token %}<input type="hidden" name="college" value="{{ x.college_id }}"><input type="hidden" name="other" value="{{ x.other }}"><input type="hidden" name="action" value="{{ action }}">
+{% if action == "add" %}<button class="listbtn add" title="Add {{ x.name }} to your list" aria-label="Add {{ x.name }} to your list">+ Add</button>
+{% else %}<button class="listbtn remove" title="Move {{ x.name }} to Consider these" aria-label="Remove {{ x.name }} from your list">Remove</button>{% endif %}
+</form>

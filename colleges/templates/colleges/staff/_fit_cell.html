@@ -1,0 +1,7 @@
+{% load dash %}{% if x.label %}<span class="lk low">{{ x.label }}</span> {% endif %}
+{% if x.fit is not None %}<span class="fit {{ x.fit|fit_class }}">Fit <b>{{ x.fit }}</b></span>{% elif not x.label %}<span class="lk none">not rated</span>{% endif %}
+{% if x.weaker_fit %}<div class="small muted">A weaker fit, see the comment</div>{% endif %}
+{% if x.reasons %}<div class="small muted">{{ x.reasons|capfirst }}</div>{% endif %}
+{% if x.moved %}<div class="small moved">No UGS student was admitted here in the last 4 years, so UGS college counseling
+encourages not to prioritize it despite a decent fit.</div>{% endif %}
+{% include "colleges/staff/_fit_detail.html" with rating=x.d shown_to_student=True %}

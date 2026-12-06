@@ -1,0 +1,28 @@
+{% load dash %}{% spaceless %}
+{% if source %}<span class="dot {{ source.source }}" title="Source: {{ source_label }} — {{ source.detail }}{% if source.user %} ({{ source.user }}){% endif %}, {{ source.created_at|date:'Y-m-d' }}"></span>{% endif %}
+{% if col.kind == "longtext" %}
+  {% with text=p|attr_of:col.fields.0 %}{% if text %}<span title="{{ text }}">{{ text|truncatechars:long }}</span>{% else %}<span class="muted">empty</span>{% endif %}{% endwith %}
+{% elif col.kind == "choice" %}
+  {% with level=p|attr_of:col.fields.0 rationale=p|attr_of:col.fields.1 %}
+  {% if level %}<span class="badge l{{ level|choice_rank }}">{{ p|choice_label:col.fields.0 }}</span>{% else %}<span class="muted">not set</span>{% endif %}
+  {% if rationale %}<div class="small muted" title="{{ rationale }}">{{ rationale|truncatechars:short }}</div>{% endif %}
+  {% endwith %}
+{% elif col.kind == "hubspot" %}
+  {% if hubspot_items %}<div class="scroll-list">{% for r in hubspot_items %}<div class="hs-note"><b>{{ r.title|truncatechars:60 }}</b><br>{{ r.raw_text|default:"(empty)"|linebreaksbr }}</div>{% endfor %}</div>
+  <a href="{% url 'college_detail' college.unitid %}#hubspot" class="small">See details →</a>{% else %}<span class="muted">none</span>{% endif %}
+{% elif col.kind == "facts_tests" %}
+  {% if facts %}{% if facts.test_policy %}<span class="badge">{{ facts.get_test_policy_display }}</span>{% else %}<span class="muted">policy not known</span>{% endif %}
+  <div class="small">{% if facts.sat_p75 %}SAT {{ facts.sat_p25|default:"?" }}-{{ facts.sat_p75 }}{% else %}<span class="muted">no SAT range</span>{% endif %}</div>
+  {% if facts.women_only %}<div class="small muted">Admits only women ({% if facts.typed_name %}AI estimate{% else %}IPEDS{% endif %})</div>{% endif %}{% else %}<span class="muted">not imported</span>{% endif %}
+{% elif col.kind == "facts_det" %}
+  {% if facts %}<div>{% if facts.det_minimum %}Minimum <b>{{ facts.det_minimum }}</b>{% endif %}{% if facts.det_recommended %}{% if facts.det_minimum %} · {% endif %}recommended {{ facts.det_recommended }}{% endif %}{% if not facts.det_minimum and not facts.det_recommended %}<span class="muted">no score set</span>{% endif %}</div>
+  {% if facts.det_note %}<div class="small muted" title="{{ facts.det_note }}">{{ facts.det_note|truncatechars:short }}</div>{% endif %}{% else %}<span class="muted">not imported</span>{% endif %}
+{% elif col.kind == "facts_majors" %}
+  {% if programs.ipeds or programs.niche %}<div>{{ programs.ipeds }} majors <span class="small muted">(IPEDS 2023)</span></div>
+  {% for p in programs.niche|slice:top %}<div class="small">Niche #{{ p.niche_rank }} {{ p.name }}</div>{% endfor %}
+  <div class="small"><a href="{% url 'programs_list' %}?college={{ college.unitid }}">Programs list →</a></div>{% else %}<span class="muted">not imported</span>{% endif %}
+{% elif col.kind == "applying" %}
+  {% if applying %}<b>{{ applying }}</b> <span class="small muted">applying</span>{% else %}<span class="muted">0</span>{% endif %}
+  {% if listed %}<div class="small muted" title="Submitted students with this college on their list, locked in or not">on {{ listed }} list{{ listed|pluralize }}</div>{% endif %}
+{% endif %}
+{% endspaceless %}

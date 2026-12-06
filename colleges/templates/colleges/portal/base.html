@@ -1,4 +1,4 @@
-{% load dash %}<!doctype html>
+{% load dash static %}<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -12,11 +12,16 @@
   header b { font-size:16px; } header .who { margin-left:auto; font-size:14px; opacity:.9; }
   header button { background:transparent; color:#fff; border:1px solid rgba(255,255,255,.6); border-radius:6px; padding:3px 10px; cursor:pointer; font:inherit; font-size:13px; }
   .wrap { max-width:760px; margin:0 auto; }
-  .autofill { margin:4px 0 14px; }
-  .explain { margin:6px 0 14px; } .explain .card { margin-top:10px; }
-  .factors { display:grid; grid-template-columns:max-content 1fr; gap:6px 14px; margin:8px 0 0; }
-  .factors dt { font-weight:600; } .factors dd { margin:0; color:var(--muted); }
-  @media (max-width:640px) { .factors { grid-template-columns:1fr; } .factors dd { margin-bottom:6px; } }
+  .grade-grid table { border-collapse:collapse; margin:4px 0 8px; } .grade-grid th { font-size:13px; font-weight:600; text-align:left; padding:2px 6px 4px 0; }
+  .grade-grid td { padding:2px 6px 2px 0; } .grade-grid input { width:72px; } .grade-grid input.subject { width:200px; }
+  .grade-grid input.level { width:110px; } .grade-grid th { vertical-align:bottom; }
+  .grade-grid label.ip { display:inline-flex; gap:3px; align-items:center; margin:0; font-weight:400; font-size:12px; color:var(--muted); white-space:nowrap; }
+  .grade-grid label.ip input { width:auto; } .grade-grid .period { font-size:14px; margin:4px 0 6px; }
+  .grade-grid .period select { width:auto; padding:4px 8px; margin-left:4px; }
+  button.small-btn { padding:5px 10px; font-size:14px; } .tablewrap { overflow-x:auto; }
+  .upload { margin:4px 0 14px; } .upload label { margin-top:0; }
+  .upload-row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; } .upload-row input[type=file] { flex:1 1 220px; min-width:0; }
+  .other-name { margin-top:8px; }
   .info-box { background:#eef4fd; border:1px solid #cfe0f7; border-radius:10px; padding:12px 16px; margin:0 0 16px; font-size:14px; }
   .field.autofilled .field-input textarea, .field.autofilled .field-input input { background:#f2f8ff; }
   .loading { position:fixed; inset:0; background:rgba(15,23,42,.45); display:flex; align-items:center; justify-content:center; z-index:50; }
@@ -24,8 +29,9 @@
   .loading-box { background:#fff; border-radius:12px; padding:24px 28px; max-width:360px; text-align:center; box-shadow:0 20px 50px rgba(0,0,0,.25); }
   .spinner { width:34px; height:34px; border:4px solid #dbe3f3; border-top-color:var(--accent); border-radius:50%; margin:0 auto 12px; animation:spin .9s linear infinite; }
   @keyframes spin { to { transform:rotate(360deg); } }
-  .beta-banner { background:#fff3bf; color:#5c4400; border-bottom:1px solid #f0d97a; padding:9px 16px; font-size:14px; }
   .demo-banner { background:#fff6e8; color:#7a3e00; border-bottom:1px solid #f3d9b1; padding:9px 16px; font-size:14px; }
+  .demo-reset { display:inline; margin:0; }
+  .tour-again { font:inherit; font-size:13px; font-weight:600; color:#7a3e00; background:#fff; border:1px solid #e8a33d; border-radius:999px; padding:1px 10px; cursor:pointer; margin-left:4px; }
   main { padding:20px 16px 60px; }
   .card { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:20px; margin:0 0 16px; }
   h1 { font-size:22px; margin:0 0 6px; } h2 { font-size:17px; margin:0 0 12px; }
@@ -52,7 +58,8 @@
   .tabs a.on { color:var(--ink); background:var(--panel); border-color:var(--line); font-weight:600; margin-bottom:-1px; }
   .list-row { border-top:1px solid var(--line); padding:8px 0; } .list-row-head { display:flex; gap:6px; align-items:center; }
   .list-row-head select { flex:1; } .list-rank { width:26px; color:var(--muted); } .list-row textarea { margin-top:6px; }
-  .wrap.wide { max-width:1100px; }
+  body.wide .wrap { max-width:1100px; }   /* a wide page: the header, the banners and the page line up */
+  body.narrow .wrap { max-width:480px; }  /* log in and sign up: the header lines up with the one card */
   table.results { width:100%; border-collapse:collapse; font-size:14px; } table.results th, table.results td { border-bottom:1px solid var(--line); padding:7px 6px; text-align:left; vertical-align:top; }
   table.results th[data-sort] { cursor:pointer; user-select:none; white-space:nowrap; } table.results th[data-sort]:hover { color:var(--accent, #1f5fbf); }
   table.results .arrow { color:#98a2b3; font-size:11px; }
@@ -68,33 +75,112 @@
   table.results th { background:#f7f8fb; font-size:13px; } table.results .center { text-align:center; } .badge { display:inline-block; padding:1px 7px; border-radius:10px; background:#eef1f6; font-size:12px; }
   .badge.l2 { background:#fef3c7; color:#92400e; } .badge.optional { background:#e7f5ee; color:#0e7a5f; }
   .req { color:var(--err); } table.grades { border-collapse:collapse; } table.grades td { padding:1px 16px 1px 0; }
+  /* the colleges screen: the student's list, "Consider these", the college window */
+  .lk { display:inline-block; min-width:62px; text-align:center; padding:2px 8px; border-radius:999px; font-size:12px; font-weight:600; }
+  .lk.high { background:#e7f5ee; color:#0e7a5f; } .lk.medium { background:#fef3c7; color:#92400e; } .lk.low { background:#fde8e8; color:#9b1c1c; }
+  .lk.none { background:#eef1f6; color:var(--muted); font-weight:400; }
+  .board { display:grid; grid-template-columns:minmax(0, 1fr) 300px; gap:16px; align-items:start; }
+  @media (max-width:900px) { .board { grid-template-columns:1fr; } }
+  .board h2 { margin-bottom:4px; }
+  .linklike { background:none; border:none; padding:0; font:inherit; font-weight:600; color:var(--ink); cursor:pointer; text-align:left; }
+  .linklike:hover { color:var(--accent); text-decoration:underline; }
+  .consider { list-style:none; margin:8px 0 0; padding:0; counter-reset:c; }
+  .consider li { display:flex; align-items:center; gap:8px; padding:7px 8px; border:1px solid var(--line); border-radius:8px;
+                 margin-bottom:6px; background:#fbfcfe; counter-increment:c; }
+  .consider li::before { content:counter(c) "."; color:var(--muted); font-size:12px; min-width:20px; }
+  .consider li .linklike { flex:1; font-weight:500; }
+  .fitline { margin-top:4px; white-space:nowrap; }
+  [draggable="true"] { cursor:grab; } .dragging { opacity:.45; }
+  .drop-target { outline:2px dashed var(--accent); outline-offset:4px; border-radius:10px; }
+  tr.drop-above td { box-shadow:inset 0 3px 0 var(--accent); } tr.drop-below td { box-shadow:inset 0 -3px 0 var(--accent); }
+  .lockbar { display:flex; gap:12px; align-items:center; justify-content:space-between; flex-wrap:wrap; margin-top:14px; }
+  .lockbar.locked { background:#e7f5ee; color:var(--ok); border-radius:8px; padding:10px 14px; }
+  dialog.college { border:1px solid var(--line); border-radius:12px; padding:0; width:min(520px, 94vw); box-shadow:0 20px 50px rgba(0,0,0,.25); }
+  dialog.college::backdrop, dialog.picker::backdrop { background:rgba(15,23,42,.4); }
+  /* the demo's sample students */
+  .card.demo-try { display:flex; gap:12px; align-items:center; justify-content:space-between; flex-wrap:wrap;
+                   background:#fffaf2; border-color:#f3d9b1; }
+  dialog.picker { border:1px solid var(--line); border-radius:12px; padding:0; width:min(620px, 94vw); box-shadow:0 20px 50px rgba(0,0,0,.25); }
+  dialog.picker .body { padding:20px 22px; border-top:4px solid #e8a33d; border-radius:12px; }
+  dialog.picker h3 { margin:0 0 4px; font-size:18px; }
+  dialog.picker .actions { display:flex; justify-content:flex-end; margin-top:14px; }
+  .picker-list { display:grid; grid-template-columns:repeat(auto-fill, minmax(250px, 1fr)); gap:10px; margin-top:12px; }
+  .picker-card { display:flex; flex-direction:column; gap:3px; text-align:left; font:inherit; color:inherit; cursor:pointer;
+                 background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:12px 14px; }
+  .picker-card:hover, .picker-card:focus-visible { border-color:var(--accent); background:#f5f8fe; outline:none; }
+  .picker-name { font-weight:600; font-size:15px; color:var(--accent); }
+  .picker-card-text { font-size:14px; }
+  dialog.college .body { padding:20px 22px; } dialog.college h3 { margin:0 0 2px; font-size:18px; }
+  dialog.college .actions { display:flex; gap:8px; margin-top:16px; flex-wrap:wrap; }
+  .pending { display:flex; gap:12px; align-items:center; }
+  .pending .spinner { width:22px; height:22px; border-width:3px; margin:0; flex:none; }
+
+  /* The look (decision 75): a little colour and depth, still plain. */
+  :root { --bg:#f4f6fb; --accent-2:#2f7ae0; --tint:#f5f8fe; --shadow:0 1px 2px rgba(16,24,40,.04), 0 2px 8px rgba(16,24,40,.05); }
+  header { background:linear-gradient(100deg, var(--accent) 0%, var(--accent-2) 100%); box-shadow:0 2px 10px rgba(31,95,191,.18); }
+  header b { letter-spacing:.01em; }
+  h1 { font-weight:700; letter-spacing:-.01em; }
+  .card { border-color:#e6e9f0; border-radius:12px; box-shadow:var(--shadow); }
+  .card h2 { display:flex; align-items:center; gap:8px; }
+  .card h2::before { content:""; width:4px; height:16px; border-radius:2px; background:linear-gradient(var(--accent), var(--accent-2)); flex:none; }
+  .info-box { background:linear-gradient(180deg, #f2f7ff 0%, #eaf2fe 100%); border:1px solid #d6e4f8; border-left:4px solid var(--accent); }
+  .tabs a { transition:color .15s; } .tabs a:hover { color:var(--accent); }
+  .tabs a.on { box-shadow:inset 0 -2px 0 var(--accent); color:var(--accent); }
+  button.primary, .btn { box-shadow:0 1px 2px rgba(31,95,191,.25); transition:background .15s, transform .05s; }
+  button.primary:hover, .btn:hover { background:#1a52a6; } button.primary:active { transform:translateY(1px); }
+  button.secondary:hover { border-color:#b9c8e6; background:var(--tint); }
+  table.results th { background:var(--tint); color:#344054; border-bottom-color:#dbe3f1; }
+  table.results tbody tr { transition:background .12s; } table.results tbody tr:hover { background:#fafcff; }
+  .consider li { background:#fff; transition:border-color .15s, box-shadow .15s; }
+  .consider li:hover { border-color:#c9d8f2; box-shadow:0 2px 8px rgba(31,95,191,.08); }
+  .consider li::before { color:var(--accent); font-weight:600; }
+  .notice { border:1px solid #c7ead9; } .errors { border:1px solid #f6cdc7; }
+  dialog.college .body { border-top:4px solid var(--accent); border-radius:12px; padding:20px 24px 18px; }
+  .d-head { display:flex; justify-content:space-between; align-items:flex-start; gap:16px; padding-bottom:14px;
+            border-bottom:1px solid var(--line); }
+  .d-head h3 { font-size:19px; line-height:1.3; } .d-score { text-align:right; flex:none; }
+  .d-label { font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:.07em; color:var(--muted);
+             margin:16px 0 6px; } .d-score .d-label { margin:0 0 4px; }
+  .fit.big { padding:4px 14px; font-size:18px; font-weight:700; }
+  .d-comment { margin:0; line-height:1.65; font-size:15px; }
+  .d-alert { margin-top:14px; background:#fdecec; color:#9b1c1c; border:1px solid #f6cdc7; border-radius:8px;
+             padding:8px 12px; font-size:13px; }
+  .d-aside { margin:12px 0 0; font-size:13px; line-height:1.5; color:var(--muted); }
+  .d-note { background:#f5f6f8; border-left:3px solid #c3c9d4; border-radius:6px; padding:8px 12px; }
+  .d-meta { display:flex; justify-content:space-between; align-items:center; margin-top:16px; padding:10px 12px;
+            background:var(--tint); border-radius:8px; font-size:13px; color:#344054; }
+  .card.glance { background:linear-gradient(180deg, #fbfdff 0%, #f1f6fe 100%); border-color:#d6e4f8; }
+  abbr.hint { text-decoration:underline dotted #98a2b3; text-underline-offset:2px; cursor:help; }
+  /* the fit, as a pill tinted by how good it is (not a chance of admission: no red, no green-for-safe) */
+  .fit { display:inline-block; padding:2px 10px; border-radius:999px; font-size:13px; white-space:nowrap; }
+  .fit b { font-size:14px; } .fit.strong { background:#e3f1f4; color:#0b5566; }
+  .fit.good { background:#e8f0fd; color:#1f4f9c; } .fit.fair { background:#f1f3f6; color:#475467; }
+  .consider .fit { padding:1px 8px; font-size:12px; } .consider .fit b { font-size:13px; }
 </style>
+{% block head %}{% endblock %}
 </head>
-<body>
+<body class="{% block pagewidth %}{% endblock %}">
 <header><div class="wrap"><b>UGS College Counseling</b>
   {% if user.is_authenticated %}<span class="who">@{{ user.username }}</span>
-  <form method="post" action="{% url 'logout' %}">{% csrf_token %}<button>Log out</button></form>{% endif %}
+  <form method="post" action="{% url 'logout' %}" id="logout">{% csrf_token %}<button>Log out</button></form>{% endif %}
 </div></header>
-{% beta_notice as beta %}{% if beta %}<div class="beta-banner"><div class="wrap {% block betaclass %}{% endblock %}"><b>Beta version.</b>
-  Keep in mind that colleges' rules, test requirements and admissions expectations may have changed since earlier UGS
-  students applied. The recommendations are based on the most up-to-date information we have about each college.</div></div>{% endif %}
-{% demo_user as is_demo %}{% if is_demo %}<div class="demo-banner"><div class="wrap {% block bannerclass %}{% endblock %}"><b>Demo account.</b>
-  The student is fictional, and anyone with the demo password can use this account at the same time as you. It shows
-  15 well-known colleges (the full platform has the organisation's whole list). It resets every 10 minutes, which logs
-  you out: <b id="demo-reset">next reset in a few minutes</b>. Please do not enter any real personal information.</div></div>
-{% demo_reset_seconds as reset_in %}
 <script>
-  // The countdown to the demo reset; after it (and a moment for the reset to run), reload: the tester lands on the login.
+  // The application form keeps a copy of unsaved answers in this browser (portal.html): dropped at log out, and on
+  // the pages a save or a submit leads to (the answers are saved), and at the demo's "Start over".
   (() => {
-    const end = Date.now() + {{ reset_in }} * 1000, label = document.getElementById('demo-reset');
-    function tick() {
-      const left = Math.max(0, Math.round((end - Date.now()) / 1000));
-      label.textContent = left > 0 ? `next reset in ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` : 'resetting now…';
-      if (left > 0) setTimeout(tick, 1000); else setTimeout(() => location.reload(), 20000);
-    }
-    tick();
+    const drop = () => {
+      try { Object.keys(localStorage).filter(k => k.startsWith('ugs-draft-')).forEach(k => localStorage.removeItem(k)); } catch (e) {}
+    };
+    document.getElementById('logout')?.addEventListener('submit', drop);
+    document.addEventListener('submit', e => { if (e.target.matches('form.demo-reset') && !e.defaultPrevented) drop(); });
+    if (/[?&](saved|submitted|updated)=/.test(location.search)) drop();
   })();
-</script>{% endif %}
-<main><div class="wrap {% block wrapclass %}{% endblock %}">{% block content %}{% endblock %}</div></main>
+</script>
+{% demo_user as is_demo %}{% if is_demo %}<div class="demo-banner"><div class="wrap"><b>Demo account.</b>
+  The students are fictional, and only 15 well-known colleges are shown, with results saved in advance. Your changes
+  stay in your own copy, which nobody else sees. Please don't enter real personal information. <form method="post" action="{% url 'demo_reset' %}" class="demo-reset" onsubmit="return confirm('Erase everything you changed and start the demo again?')">{% csrf_token %}<button class="tour-again">Start over</button></form>
+  <button type="button" class="tour-again" data-tour-start>Guided tour</button></div></div>
+{% tour_offer as offer %}<script src="{% static_v 'colleges/tour.js' %}" data-side="student" data-offer="{{ offer }}" defer></script>{% endif %}
+<main><div class="wrap">{% block content %}{% endblock %}</div></main>
 </body>
 </html>

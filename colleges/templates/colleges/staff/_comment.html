@@ -1,0 +1,2 @@
+{% load dash %}{{ x.comment|niche_hints }}
+{% if x.d.details.reason %}<div class="small muted" style="margin-top:4px">For counselors{% if not demo %} (the AI's reason for the fit){% endif %}. {{ x.d.details.reason }}</div>{% endif %}

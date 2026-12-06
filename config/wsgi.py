@@ -14,3 +14,8 @@ from django.core.wsgi import get_wsgi_application
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
 
 application = get_wsgi_application()
+
+# AI reviews cut off by a restart or reload of the site start again (decision 78).
+from sources import matching  # noqa: E402
+
+matching.watch_interrupted()
