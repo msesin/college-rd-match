@@ -10,6 +10,7 @@ from unittest import mock
 from urllib.parse import unquote
 
 from cryptography.fernet import Fernet
+from django.conf import settings
 from django.contrib.auth.models import User
 from django.test import override_settings
 from django.utils import timezone
@@ -405,8 +406,9 @@ class SheetsTest(TestCase):
         second = FakeGoogle(NEW_HEADER, [main_row("Bondarenko", "Olena")], title="Counselors")
         broken = FakeGoogle(NEW_HEADER, [], main_title="Students")   # no tab named Main
         with mock.patch.dict(os.environ, {"GOOGLE_SHEET_ID": "id-1, id-2:RD Source,id-3:Web Data"}), override_settings(SHEETS_SYNC=True), \
-                self.assertLogs("sources.sheets", "ERROR"):
+                self.assertLogs("sources.sheets", "ERROR"), mock.patch("sources.sheets.time.sleep") as sleep:
             results = dict(sheets.sync_all({"id-1": first, "id-2": second, "id-3": broken}))
+            sleep.assert_called_once_with(sheets.RETRY_SECONDS)   # the broken one was tried twice
             self.assertEqual(results["id-1"]["title"], "First")
             self.assertEqual(results["id-2"]["not_found"], [missing.code])
             self.assertIsInstance(results["id-3"], sheets.SheetError)
@@ -415,6 +417,22 @@ class SheetsTest(TestCase):
             self.assertEqual(second.posts[0][1]["requests"][0]["addSheet"]["properties"]["title"], "RD Source")
             self.assertEqual(sheets.unresolved(), {missing.code: "Counselors: No row in Main has this name: rename them "
                                                                  "to the name in Main, or add them to Main"})
+
+    def test_a_failure_that_passes_on_retry_is_no_alert(self):
+        """Google briefly unavailable (503), or a sync that ran at the same moment: tried again, no ERROR."""
+        with mock.patch.dict(os.environ, {"GOOGLE_SHEET_ID": "id-1"}), override_settings(SHEETS_SYNC=True), \
+                mock.patch("sources.sheets.time.sleep") as sleep, \
+                mock.patch("sources.sheets.sync", side_effect=[sheets.SheetError("Google Sheets answered 503"),
+                                                               {"title": "First"}]), \
+                self.assertLogs("sources.sheets", "WARNING") as logs:
+            results = dict(sheets.sync_all({"id-1": FakeGoogle(NEW_HEADER, [])}))
+        self.assertEqual(results["id-1"], {"title": "First"})
+        sleep.assert_called_once_with(sheets.RETRY_SECONDS)
+        self.assertEqual([r.levelname for r in logs.records], ["WARNING"])
+
+    def test_syncs_take_turns_through_a_lock_file(self):
+        with sheets._one_at_a_time():
+            self.assertTrue((settings.DATA_DIR / "sheet_sync.lock").exists())
 
     def test_students_text_is_never_a_formula(self):
         self.student("Olena Bondarenko", typed=['=IMPORTXML("http://x","//a")'], locked=False)

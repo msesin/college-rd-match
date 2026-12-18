@@ -132,7 +132,9 @@ The users are mostly minors, and the files hold grades, family income and displa
 
 ## How it evolved
 
-Three engines in four weeks, each change driven by what the previous one got wrong.
+Three engines in four weeks, each change driven by what the previous one got wrong. Behind them are eight attempts.
+The formula went through three versions, the second engine through two side experiments that never reached a
+student, and the fit engine through three rounds of testing before launch.
 - **v1, a points formula (October 2026).** Ten metrics weighted per college from section C7 of its Common Data Set,
   IPEDS figures, HubSpot notes, and Gemini rating students' essays. Transparent, but it had many moving parts to
   keep right (imports from four sources, weights per college), so the next step tried a model reading the whole
@@ -140,7 +142,8 @@ Three engines in four weeks, each change driven by what the previous one got wro
   [`v1-points-engine`](https://github.com/msesin/college-rd-match/tree/v1-points-engine) tag.
 - **v2, the model decides (late October).** One Claude call per student rated every college's chance as high, medium
   or low. Simpler, but the same college's chance moved between runs, and broad rules ("DET below 135, no Ivies")
-  excluded far too much.
+  excluded far too much. Code at the
+  [`v2-first-ai-engine`](https://github.com/msesin/college-rd-match/tree/v2-first-ai-engine) tag.
 - **v3, the hybrid fit engine (live since November 1).** Code owns every eligibility rule, the model only scores fit
   on rubrics, and the student sees a fit, never a chance of admission.
 

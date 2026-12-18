@@ -216,9 +216,9 @@ the update above:
 
 ```bash
 cd ~/ugs-rd-matching
-# the facts it checks: copy the first version's data/ folder (db.sqlite3, ipeds/, programs/) to the server first,
-# e.g. to ~/ugs-rd-matching-v3/data/, then:
-.venv/bin/python manage.py import_college_facts --from ~/ugs-rd-matching-v3
+# the facts it checks: copy the laptop's data/server_upload/facts/ (a database with the first version's facts, ipeds/,
+# programs/) to the same place on the server first, then:
+.venv/bin/python manage.py import_college_facts --from data/server_upload/facts
 # the rules the team edits (data/ is not in git): copy the laptop's data/applicant_strength.json,
 # matching_groups.json and international_olympiads.json, or write the defaults:
 .venv/bin/python manage.py match_fit --write-rules
@@ -226,7 +226,7 @@ cd ~/ugs-rd-matching
 
 `MATCHING_ENGINE` in `.env` is no longer read (decision 86 removed the first engine, `ai_match`); a line left there
 does nothing. Old ai_match runs stay in the database and are never shown. To bring that engine back: check out the
-tag `before-decision-86` (or the sibling folder `ugs-rd-matching-v4`), set `MATCHING_ENGINE=ai_match` and deploy.
+tag `before-decision-86`, set `MATCHING_ENGINE=ai_match` and deploy.
 
 ## Student portal on the server
 

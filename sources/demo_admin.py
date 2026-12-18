@@ -174,7 +174,7 @@ def start_session(request, user):
                                  StudentIdentity)
     from sources import accounts
 
-    end_session(request)
+    end_session(request, keep_other=True)
     cleanup()
     copies = _copies()
     if len(copies) >= MAX_SESSIONS:
@@ -227,13 +227,30 @@ def session_alias(request):
     return _alias(name)
 
 
-def end_session(request):
-    """Delete this visitor's copy (they logged out, logged in again, or pressed "Start over")."""
+def end_session(request, keep_other=False):
+    """Delete this visitor's copies (they logged out, logged in again, or pressed "Start over"): the one in use and,
+    unless keep_other, the other demo's, kept by the role switch."""
     name = request.session.pop("demo_db", "")
     request.session.pop("demo_schema", None)
     request.session.pop("demo_expires", None)   # set before decision 89
-    if SESSION_FILE.fullmatch(name):
-        _delete(sessions_dir() / name)
+    other = {} if keep_other else request.session.pop("demo_other", None) or {}
+    for n in (name, other.get("db") or ""):
+        if SESSION_FILE.fullmatch(n):
+            _delete(sessions_dir() / n)
+
+
+def switch(request, user):
+    """The role switch in the demo's banner (decision 94): this visitor is logged in as the other demo (`user`). Each
+    demo keeps its own copy, so switching back returns to where they were. The tour is offered the first time only."""
+    from django.contrib.auth import login
+
+    mine = {"db": request.session.get("demo_db"), "schema": request.session.get("demo_schema")}
+    theirs = request.session.get("demo_other") or {}
+    login(request, user, backend="django.contrib.auth.backends.ModelBackend")   # a new session, the tour offered
+    request.session["demo_other"] = mine
+    if theirs.get("db"):   # been there before: their copy again (or a fresh one, if it was cleared meanwhile)
+        request.session["demo_db"], request.session["demo_schema"] = theirs["db"], theirs.get("schema")
+        request.session.pop("tour_offer", None)
 
 
 def restart(request):

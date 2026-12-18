@@ -56,6 +56,15 @@ def static_v(path):
     return f"{static(path)}?v={int(os.path.getmtime(found)) if found else 0}"
 
 
+CURRICULUM_SHORT = {"no": "Ukrainian", "ap": "US high school", "ib": "IB", "alevels": "A-levels", "other": "Other system"}
+
+
+@register.filter
+def curriculum_short(code):
+    """The school system in a word or two, for the Students tab ('ib' -> 'IB')."""
+    return CURRICULUM_SHORT.get(code, code)
+
+
 @register.simple_tag(takes_context=True)
 def tour_offer(context):
     """"1" on the first page after a demo login: the guided tour's welcome pops up (tour.js, decision 90). Once only."""

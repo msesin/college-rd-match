@@ -893,7 +893,7 @@ class DispatcherTest(FitTestCase):
         self.assertNotIn("output tokens", match_page)
         self.assertIn(">Academic strength <", students)
         self.assertEqual((edit.status_code, strength_gone), (200, 404))
-        self.assertIn("No DET needed (set by a counselor)", edit.json()["html"])
+        self.assertIn('title="Set by a counselor">No DET needed', edit.json()["html"])
         ap = ApplicantProfile.objects.get(student=self.st)
         self.assertEqual((ap.det_exempt, ap.overrides["det_exempt"]["by"]), (True, "fitadmin"))
 
@@ -906,11 +906,11 @@ class DispatcherTest(FitTestCase):
         admin = User.objects.create_user("fitadmin2", password="x" * 12, is_staff=True)
         self.client.force_login(admin)
         page = self.client.get("/").content.decode()
-        self.assertIn("SAT 1400-1550", page)
-        self.assertIn("Niche #1 Economics", page)
+        self.assertIn("1400-1550", page)                                       # the SAT range
+        self.assertIn("#1 Economics", page)
         self.assertIn("Arizona State University", page)
-        self.assertIn("Typed in by a student · facts by AI", page)
-        self.assertIn("SAT 1130-1360", page)
+        self.assertIn(">Typed in<", page)
+        self.assertIn("1130-1360", page)
         self.assertEqual(self.client.get(f"/cell/{self.colleges[0].unitid}/facts_tests/").status_code, 404)
 
     def test_run_matching_runs_the_fit_engine(self):

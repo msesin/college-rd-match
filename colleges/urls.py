@@ -11,6 +11,7 @@ urlpatterns = [
     path("register/", views_portal.register, name="register"),
     path("demo/", views_portal.demo, name="demo"),
     path("demo/reset/", views_portal.demo_reset, name="demo_reset"),
+    path("demo/switch/", views_portal.demo_switch, name="demo_switch"),
     path("register/<str:token>/", views_portal.register_confirm, name="register_confirm"),
     # student portal
     path("portal/", views_portal.portal, name="portal"),

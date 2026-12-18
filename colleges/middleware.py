@@ -8,7 +8,7 @@ from sources import demo_admin
 from sources.accounts import is_demo_login, is_demo_staff
 
 # The only paths a student (non-staff user) may open.
-STUDENT_PATHS = ("/portal/", "/logout/", "/static/", "/demo/reset/")   # the last: the demo's "Start over"
+STUDENT_PATHS = ("/portal/", "/logout/", "/static/", "/demo/reset/", "/demo/switch/")   # the demo's banner buttons
 # The one change the demo of the counselors' pages cannot make: asking the AI again.
 DEMO_REFUSED_PATH = re.compile(r"^/match/[^/]+/run/$")
 DEMO_REFUSED = ('<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Demo</title></head>'

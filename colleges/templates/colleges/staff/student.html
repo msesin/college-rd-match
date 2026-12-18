@@ -5,7 +5,7 @@
 <p><a href="{% url 'students' %}">&larr; All students</a></p>
 <h1>{{ name|default:"(no name)" }}</h1>
 {% load dash %}{% demo_staff as is_demo_staff %}
-<p class="muted">{{ s.code }}{% if s.cohort %} · cohort {{ s.cohort }}{% endif %} · <a href="#" data-open="{% url 'student_name_edit' s.code %}">Rename</a>{% if not is_demo_staff %} · <a href="/admin/colleges/student/{{ s.pk }}/change/">Admin</a>{% endif %}
+<p class="muted">{{ s.code }}{% if s.cohort %} · cohort {{ s.cohort }}{% endif %}{% if s.user %} · @{{ s.user.username }}{% endif %}{% if s.submitted_at %} · submitted {{ s.submitted_at|date:"M j, Y" }}{% endif %} · <a href="#" data-open="{% url 'student_name_edit' s.code %}">Rename</a>{% if not is_demo_staff %} · <a href="/admin/colleges/student/{{ s.pk }}/change/">Admin</a>{% endif %}
  · {% if s.submitted_at %}<a href="{% url 'match' %}?student={{ s.code }}">Results</a> · {% endif %}<form method="post" action="{% url 'student_delete' s.code %}" style="display:inline" onsubmit="return confirm('Delete this student for good? This removes their profile, files, college choices and login.')">{% csrf_token %}<button style="background:none; border:none; color:#b42318; cursor:pointer; padding:0; font:inherit">Delete student</button></form></p>
 
 <h2>Application</h2>

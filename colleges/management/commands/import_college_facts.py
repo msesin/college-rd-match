@@ -1,9 +1,10 @@
 """Import the college facts the "fit" engine checks (decision 73; sources/college_facts.py).
 
 Usage:
-    python manage.py import_college_facts --from ../ugs-rd-matching-v3
+    python manage.py import_college_facts --from data/server_upload/facts
 
---from is the first version's folder (or its data/db.sqlite3). Safe to re-run: updates the rows, never duplicates.
+--from is a folder holding the first version's data/ files (or its data/db.sqlite3). data/server_upload/facts has
+exactly the ones needed. Safe to re-run: updates the rows, never duplicates.
 """
 
 from django.core.management.base import BaseCommand, CommandError

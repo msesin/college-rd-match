@@ -3,10 +3,10 @@
 {% block bodyclass %}sheet{% endblock %}
 {% block head %}
 <style>
-  #sgrid td:first-child, #sgrid th:first-child { position:sticky; left:0; background:var(--panel); z-index:1; min-width:190px; width:240px; }
+  #sgrid td:first-child, #sgrid th:first-child { position:sticky; left:0; background:var(--panel); z-index:1; min-width:200px; }
   #sgrid th:first-child { z-index:3; background:#f1f1ec; }
-  #sgrid td { min-width:120px; width:200px; }   /* a set width: long texts wrap instead of stretching the page */
-  #sgrid td.wide { min-width:280px; width:300px; }
+  #sgrid .clamp { max-width:240px; }
+  #sgrid .status .badge { margin:0 4px 0 0; }
   #sgrid td.editable { cursor:pointer; } #sgrid td.editable:hover { background:#f4f7fd; }
   th .sort { border:none; background:none; color:var(--muted); padding:0 0 0 4px; cursor:pointer; font-size:12px; }
 </style>
@@ -45,16 +45,15 @@ so the Sheet doesn't show them. Point at the label to see why, then click "renam
 </tr></thead>
 <tbody>
 {% for r in rows %}<tr data-kind="{{ r.kind }}" data-journey="{{ r.journey }}" data-unresolved="{% if r.s.sheet_unresolved %}1{% endif %}" data-submitted="{{ r.s.submitted_at|date:'c' }}">
-  <td data-sort="{{ r.name|lower }}"><a href="{% url 'student_detail' r.s.code %}"><b>{{ r.name|default:"(no name)" }}</b></a>
-    <div class="small muted">{{ r.s.code }}{% if r.s.cohort %} · {{ r.s.cohort }}{% endif %}{% if r.s.n_files %} · {{ r.s.n_files }} file{{ r.s.n_files|pluralize }}{% endif %}
-    · <a href="#" data-open="{% url 'student_name_edit' r.s.code %}">rename</a>
-    · <form method="post" action="{% url 'student_delete' r.s.code %}" style="display:inline" onsubmit="return confirm('Delete {{ r.name|default:r.s.code|escapejs }} for good? This removes their profile, files, college choices and login.')">{% csrf_token %}<button style="background:none; border:none; color:#b42318; cursor:pointer; padding:0; font:inherit">delete</button></form></div>
-    <div class="small">{% if r.s.submitted_at %}<span class="badge optional">Submitted {{ r.s.submitted_at|date:"M j" }}</span>{% elif r.s.user %}<span class="badge">Signed up, not submitted</span>{% else %}<span class="badge muted">No account yet</span>{% endif %}
-    {% include "colleges/staff/_status.html" with s=r.s %}
-    {% if r.match %}<a href="{% url 'match' %}?student={{ r.s.code }}" title="Results of {{ r.match.created_at|date:'M j, H:i' }}">Results</a>{% elif r.s.submitted_at %}<a href="{% url 'match' %}?student={{ r.s.code }}" class="muted">not evaluated</a>{% endif %}
-    {% if r.s.user %}<span class="muted">@{{ r.s.user.username }}</span>{% endif %}</div></td>
+  <td data-sort="{{ r.name|lower }}"><div class="nowrap"><a href="{% url 'student_detail' r.s.code %}"><b>{{ r.name|default:"(no name)" }}</b></a>
+    <span class="small muted" title="{{ r.s.code }}{% if r.s.cohort %} · {{ r.s.cohort }}{% endif %}{% if r.s.user %} · @{{ r.s.user.username }}{% endif %}{% if r.s.n_files %} · {{ r.s.n_files }} file{{ r.s.n_files|pluralize }}{% endif %}">{{ r.s.code }}</span>
+    <a href="#" class="small" data-open="{% url 'student_name_edit' r.s.code %}">rename</a></div>
+    <div class="small nowrap status">{% if r.s.submitted_at %}<span class="badge optional" title="Submitted {{ r.s.submitted_at|date:'M j, Y' }}">Submitted</span>{% elif r.s.user %}<span class="badge">Not submitted</span>{% else %}<span class="badge muted">No account</span>{% endif %}{% include "colleges/staff/_status.html" with s=r.s %}
+    {% if r.match %}<a href="{% url 'match' %}?student={{ r.s.code }}" title="Results of {{ r.match.created_at|date:'M j, H:i' }}">Results</a>{% elif r.s.submitted_at %}<a href="{% url 'match' %}?student={{ r.s.code }}" class="muted">not evaluated</a>{% endif %}</div></td>
   {% for c in r.cells %}<td class="{% if c.col.fields %}editable{% endif %}{% if c.col.kind == 's_text' or c.col.kind == 's_grades' %} wide{% endif %}" data-sort="{{ c.sort }}"{% if c.col.fields %} data-edit="{% url 'student_cell_edit' r.s.code c.col.key %}"{% endif %}>{{ c.html|safe }}</td>{% endfor %}
-  <td class="wide" data-sort="{{ r.choices|length }}">{% if r.choices %}<div class="scroll-list">{% for ch in r.choices %}<div>{{ ch.rank }}. {{ ch.name }}{% if not ch.college_id %} <span class="muted">(typed in)</span>{% endif %}</div>{% endfor %}</div>{% else %}<span class="muted">none yet</span>{% endif %}</td>
+  <td data-sort="{{ r.choices|length }}">{% if r.choices %}<div class="nowrap"><a href="{% url 'student_detail' r.s.code %}" title="{% for ch in r.choices %}{{ ch.rank }}. {{ ch.name }}{% if not ch.college_id %} (typed in){% endif %}
+{% endfor %}">{{ r.choices|length }} college{{ r.choices|length|pluralize }}</a></div>
+    <div class="small muted clamp1">{% for ch in r.choices|slice:":3" %}{{ ch.name }}{% if not forloop.last %}, {% endif %}{% endfor %}{% if r.choices|length > 3 %}, …{% endif %}</div>{% else %}<span class="muted">none yet</span>{% endif %}</td>
 </tr>{% empty %}<tr><td colspan="{{ columns|length|add:2 }}" class="muted">No students yet.</td></tr>{% endfor %}
 </tbody>
 </table>

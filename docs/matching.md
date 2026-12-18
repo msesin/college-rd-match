@@ -113,6 +113,6 @@ any request during a demo visit (decision 88).
   and the cost estimate (nothing is sent). `--send` runs it and writes a report to `data/experiments/fit/`; `--save`
   also makes it the student's match; `--seed` deals the colleges into batches differently, `--anchors` chooses
   the colleges rated in every batch, `--print` shows every request; `--write-rules` writes the rules files.
-- `python manage.py import_college_facts --from ../ugs-rd-matching-v3`: the facts the fit engine checks.
+- `python manage.py import_college_facts --from data/server_upload/facts`: the facts the fit engine checks.
 - `python manage.py generate_college_answers --missing`: write the vibe of colleges that have none.
 - `python manage.py import_ugs_history --file <xlsx>`: UGS's results per college and year.

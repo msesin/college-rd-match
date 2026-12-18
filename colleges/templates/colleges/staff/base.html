@@ -68,8 +68,12 @@
   .moved { background:#f4f4f2; border-radius:6px; padding:3px 7px; margin-top:4px; }
   abbr.hint { text-decoration:underline dotted; cursor:help; }
   .demo-banner { background:#fff6e8; color:#7a3e00; border-bottom:1px solid #f3d9b1; padding:9px 20px; font-size:13px; }
-  .demo-reset { display:inline; margin:0; }
+  .demo-reset, .demo-switch { display:inline; margin:0; }
   .tour-again { font:inherit; font-size:12px; font-weight:600; color:#7a3e00; background:#fff; border:1px solid #e8a33d; border-radius:999px; padding:1px 10px; cursor:pointer; margin-left:4px; }
+  /* the Colleges and Students tabs: short cells, the whole text on hover */
+  .clamp { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; max-width:260px; }
+  .clamp1 { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:220px; }
+  .nowrap { white-space:nowrap; }
   /* one scroll for the whole page: the table is as wide as it needs, the page scrolls both ways, the header row and
      the name column stay in view, and the text above the table stays put when scrolling sideways */
   body.sheet { width:max-content; min-width:100%; }
@@ -77,6 +81,8 @@
   body.sheet .pagehead { position:sticky; left:20px; width:calc(100vw - 40px); }
   body.sheet .tablewrap { overflow:visible; max-height:none; }
   body.sheet th { white-space:nowrap; }
+  body.sheet td { padding:6px 10px; }
+  body.sheet td > .dot { float:left; margin:6px 5px 0 0; }
   .flash { animation: flash 1.2s ease-out; } @keyframes flash { from { background:#fff3c4; } to { background:transparent; } }
 </style>
 {% block head %}{% endblock %}
@@ -102,7 +108,8 @@
 {% if is_demo_staff %}<div class="demo-banner"><b>Demo of the counselors' pages.</b> The students and HubSpot notes are
 fictional, and only 15 well-known colleges are shown. Change anything you like. Your changes stay in your own copy,
 which nobody else sees. Please don't enter real personal information. <form method="post" action="{% url 'demo_reset' %}" class="demo-reset" onsubmit="return confirm('Erase everything you changed and start the demo again?')">{% csrf_token %}<button class="tour-again">Start over</button></form>
-<button type="button" class="tour-again" data-tour-start>Guided tour</button></div>
+<button type="button" class="tour-again" data-tour-start>Guided tour</button>
+<form method="post" action="{% url 'demo_switch' %}" class="demo-switch">{% csrf_token %}<button class="tour-again">Switch to the student's view</button></form></div>
 {% tour_offer as offer %}<script src="{% static_v 'colleges/tour.js' %}" data-side="staff" data-offer="{{ offer }}" defer></script>
 {% else %}{% ai_warnings as warnings %}{% if warnings %}<div class="setup-warning">{% for w in warnings %}<div>⚠ {{ w }}</div>{% endfor %}</div>{% endif %}{% endif %}
 <main>{% block content %}{% endblock %}</main>

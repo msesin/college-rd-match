@@ -1,6 +1,6 @@
 """College facts for the "fit" engine (decision 73): imported from the first version's research, read by the checks.
 
-Where they come from (the first version's folder, `import_college_facts --from ../ugs-rd-matching-v3`):
+Where they come from (the first version's files, `import_college_facts --from data/server_upload/facts`):
 - data/db.sqlite3: each college's test policy, SAT 25th and 75th percentiles, DET minimum, recommended score and note,
   with the source of each value (its newest FieldHistory row: the college's site, its Common Data Set, IPEDS, UGS);
 - data/ipeds/completions_cip6_2023_bachelors.json and CIPCode2020.csv: every major with bachelor's degrees awarded in

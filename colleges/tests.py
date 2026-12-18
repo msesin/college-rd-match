@@ -498,7 +498,7 @@ class PortalFlowTest(PortalSetup, TestCase):
         self.client.post("/portal/lock/", {"action": "lock"})
         self.client.logout()
         self.client.force_login(self.admin)
-        self.assertRegex(self.client.get("/").content.decode(), r'<b>1</b>\s*<span class="small muted">applying</span>')
+        self.assertRegex(self.client.get("/").content.decode(), r'<span class="nowrap"><b>1</b>')
         students = self.client.get("/students/").content.decode()
         self.assertIn('>Applicant</span><span class="badge l2" title="Locked in', students)
         self.assertRegex(students, r'data-kind="applicant" data-journey="locked" data-unresolved="" data-submitted="20\d\d-')   # filters, sort
@@ -807,6 +807,46 @@ class DemoTest(PortalSetup, TransactionTestCase):
             self.assertContains(self.client.get("/students/"), 'data-offer=""')
             self.assertRegex(self.client.get("/").content.decode(), r"tour\.js\?v=\d+")   # a changed file loads at once
             self.client.post("/logout/")
+
+    def test_the_demo_switches_roles(self):
+        """Decision 94: a button in each demo's banner switches to the other demo. Each keeps its own copy, so switching
+        back returns to where the visitor was; the tour is offered the first time in each; logging out clears both."""
+        from django.core.management import call_command
+
+        from sources import accounts, demo_admin
+
+        call_command("create_sample_students", stdout=open(os.devnull, "w"))
+        self.client.login(username=accounts.DEMO_USERNAME, password=accounts.DEMO_PASSWORD)
+        page = self.client.get("/portal/").content.decode()
+        self.assertIn("Switch to the counselors", page)
+        student_copy = self.client.session["demo_db"]
+        self.client.post("/portal/", {**FormValues(page).data, "major_1": "Astronomy", "action": "save"})
+
+        self.assertRedirects(self.client.post("/demo/switch/"), "/", fetch_redirect_response=False)
+        self.assertEqual(self.client.session["_auth_user_id"], str(User.objects.get(username="demo-admin").pk))
+        page = self.client.get("/").content.decode()
+        self.assertIn("Switch to the student", page)
+        self.assertIn('data-offer="1"', page)                                       # the first time in this demo
+        staff_copy = self.client.session["demo_db"]
+        self.assertNotEqual(staff_copy, student_copy)
+
+        self.assertRedirects(self.client.post("/demo/switch/"), "/portal/", fetch_redirect_response=False)
+        page = self.client.get("/portal/").content.decode()
+        self.assertEqual(self.client.session["demo_db"], student_copy)              # back where they were
+        self.assertIn("Astronomy", page)
+        self.assertIn('data-offer=""', page)                                        # no second welcome
+        self.client.post("/demo/switch/")
+        self.assertEqual((self.client.get("/").status_code, self.client.session["demo_db"]), (200, staff_copy))
+
+        self.client.post("/logout/")                                                 # both copies go
+        self.assertEqual(list(demo_admin.sessions_dir().glob("*.sqlite3")), [])
+
+    def test_the_role_switch_is_for_the_demos_only(self):
+        self.client.force_login(User.objects.create_user("astudent"))
+        self.assertEqual(self.client.post("/demo/switch/").status_code, 404)
+        self.client.force_login(self.admin)
+        self.assertEqual(self.client.post("/demo/switch/").status_code, 404)
+        self.assertEqual(self.client.get("/demo/switch/").status_code, 405)
 
     def test_start_over_is_for_the_demos_only(self):
         self.client.force_login(User.objects.create_user("astudent"))                # a student

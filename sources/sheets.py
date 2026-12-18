@@ -36,7 +36,9 @@ account's (docs/deploy.md); the Sheet must be shared with its email as an editor
 import logging
 import os
 import threading
+import time
 import unicodedata
+from contextlib import contextmanager
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -56,6 +58,7 @@ SHOWN_IN = ZoneInfo("Europe/Kyiv")               # the times on the details tab
 DELAY_SECONDS = 5
 MAX_TYPOS = 2                                    # letters apart for "Maybe signed up with a typo"
 TIMEOUT = 30
+RETRY_SECONDS = 30   # a failed Sheet is tried once more after this, before an alert
 API = "https://sheets.googleapis.com/v4/spreadsheets/{id}"
 SCOPES = ["https://www.googleapis.com/auth/spreadsheets"]
 
@@ -498,10 +501,30 @@ def details_requests(main, everyone, now=None):
 _sync_lock = threading.Lock()
 
 
+@contextmanager
+def _one_at_a_time():
+    """One sync at a time, across threads and also across processes (the site's two gunicorn workers and the cron
+    job), by a lock file in data/. Two syncs at once read the same row stripes, the first replaces them and the
+    second's request to delete them fails (a 400 alert on 2026-12-08)."""
+    with _sync_lock:
+        try:
+            import fcntl
+        except ImportError:   # not on Linux or macOS: threads only
+            fcntl = None
+        with open(settings.DATA_DIR / "sheet_sync.lock", "a") as f:
+            if fcntl:
+                fcntl.flock(f, fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                if fcntl:
+                    fcntl.flock(f, fcntl.LOCK_UN)
+
+
 def sync(sheet=None):
     """Update both tabs of one Sheet now (the first one without `sheet`). Returns what was done (counts and student
     codes only, no names) for sync_sheet."""
-    with _sync_lock:
+    with _one_at_a_time():
         sheet = sheet or Sheet()
         main = Main(sheet)
         if sheet.details and main.tabs[DETAILS] is None:
@@ -523,14 +546,24 @@ def sync(sheet=None):
 
 def sync_all(sessions=None):
     """sync() every Sheet in GOOGLE_SHEET_ID, each on its own: [(sheet id, its result or the exception)]. A failure is
-    logged as an error (an alert) and the next Sheet is still synced. `sessions`: {sheet id: session} (tests)."""
+    logged as an error (an alert) and the next Sheet is still synced. A failure is first retried once after
+    RETRY_SECONDS, from a fresh read of the Sheet, and only a second failure is an alert: Google is sometimes briefly
+    unavailable (a 503 alert on 2026-12-08). `sessions`: {sheet id: session} (tests)."""
     out = []
     for sheet_id in sheet_ids():
-        try:
-            out.append((sheet_id, sync(Sheet(session=(sessions or {}).get(sheet_id), sheet_id=sheet_id))))
-        except Exception as e:
-            log.exception("Could not update the Google Sheet %s", sheet_id)
-            out.append((sheet_id, e))
+        for attempt in (1, 2):
+            try:
+                result = sync(Sheet(session=(sessions or {}).get(sheet_id), sheet_id=sheet_id))
+                break
+            except Exception as e:
+                result = e
+                if attempt == 1:
+                    log.warning("Could not update the Google Sheet %s, trying again in %s seconds: %s",
+                                sheet_id, RETRY_SECONDS, str(e)[:200])
+                    time.sleep(RETRY_SECONDS)
+                else:
+                    log.exception("Could not update the Google Sheet %s", sheet_id)
+        out.append((sheet_id, result))
     return out
 
 

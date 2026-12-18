@@ -1,5 +1,5 @@
 {% load dash l10n %}{% spaceless %}
-{% if col.kind == "s_choice" %}
+{% if full %}{% if col.kind == "s_choice" %}
   {% with v=s|attr_of:col.fields.0 %}{% if v %}<span class="badge">{{ s|choice_label:col.fields.0 }}</span>{% else %}<span class="muted">—</span>{% endif %}{% endwith %}
 {% elif col.kind == "s_school" %}
   {% if s.school_name %}<div>{{ s.school_name }}</div>{% else %}<span class="muted">—</span>{% endif %}
@@ -26,5 +26,26 @@
   {% else %}<span class="muted">—</span>{% endif %}{% endwith %}
 {% elif col.kind == "s_text" %}
   {% with t=s|attr_of:col.fields.0 %}{% if t %}<span title="{{ t }}">{{ t|truncatechars:long }}</span>{% else %}<span class="muted">empty</span>{% endif %}{% endwith %}
+{% endif %}
+{% else %}
+{% comment %}The Students tab shows each answer in short (decision 90): the main facts on a line or two, the whole text on
+hover. The student's page (full) shows everything.{% endcomment %}
+{% if col.kind == "s_choice" %}
+  {% with v=s|attr_of:col.fields.0 %}{% if v %}<span class="badge">{{ s|choice_label:col.fields.0 }}</span>{% else %}<span class="muted">—</span>{% endif %}{% endwith %}
+{% elif col.kind == "s_school" %}
+  {% if s.school_name %}<div class="clamp" title="{{ s.school_name }}">{{ s.school_name }}</div>{% else %}<span class="muted">—</span>{% endif %}
+{% elif col.kind == "s_tests" %}
+  <div class="nowrap">DET {% if s.det_score is not None %}<b>{{ s.det_score|unlocalize }}</b>{% else %}<span class="muted">—</span>{% endif %} · SAT {% if s.sat_score is not None %}<b>{{ s.sat_score|unlocalize }}</b>{% else %}<span class="muted">—</span>{% endif %}</div>
+  {% if applicant.det_exempt %}<div class="small muted" title="{% if applicant.overrides.det_exempt %}Set by a counselor{% else %}By the rule{% endif %}">No DET needed</div>{% endif %}
+{% elif col.kind == "s_grades" %}
+  <div class="nowrap">{% if s.gpa is not None %}GPA <b>{{ s.gpa }}</b>/4{% elif s.gpa_weighted is not None %}GPA <b>{{ s.gpa_weighted }}</b>{% if s.gpa_weighted_scale %}/{{ s.gpa_weighted_scale|floatformat:"-1" }}{% endif %}{% elif s.subject_grades %}<span class="muted">no GPA</span>{% else %}<span class="muted">no grades</span>{% endif %}{% if s.class_top_pct is not None %} · {{ s.class_top_pct|rank_text }}{% endif %}</div>
+  <div class="small muted clamp1" title="{{ s.gpa_note }}">{% if s.curriculum %}{{ s.curriculum|curriculum_short }}{% endif %}{% if s.gpa_note %}{% if s.curriculum %} · {% endif %}{{ s.gpa_note }}{% endif %}</div>
+{% elif col.kind == "s_majors" %}
+  {% if s.major_1 or s.major_2 or s.major_3 %}<div class="clamp" title="{{ s.major_1 }}{% if s.major_2 %}, {{ s.major_2 }}{% endif %}{% if s.major_3 %}, {{ s.major_3 }}{% endif %}">{{ s.major_1 }}{% if s.major_2 %} · {{ s.major_2 }}{% endif %}{% if s.major_3 %} · {{ s.major_3 }}{% endif %}</div>{% else %}<span class="muted">—</span>{% endif %}
+{% elif col.kind == "s_academic" %}
+  {% with ap=applicant %}{% if ap.academic_level %}<span class="badge" title="{{ ap.academic_reason }}">{{ ap.get_academic_level_display }}</span>{% else %}<span class="muted">—</span>{% endif %}{% endwith %}
+{% elif col.kind == "s_text" %}
+  {% with t=s|attr_of:col.fields.0 %}{% if t %}<div class="clamp" title="{{ t }}">{{ t|truncatechars:400 }}</div>{% else %}<span class="muted">empty</span>{% endif %}{% endwith %}
+{% endif %}
 {% endif %}
 {% endspaceless %}

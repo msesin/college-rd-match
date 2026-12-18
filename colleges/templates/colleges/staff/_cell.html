@@ -1,6 +1,6 @@
 {% load dash %}{% spaceless %}
 {% if source %}<span class="dot {{ source.source }}" title="Source: {{ source_label }} — {{ source.detail }}{% if source.user %} ({{ source.user }}){% endif %}, {{ source.created_at|date:'Y-m-d' }}"></span>{% endif %}
-{% if col.kind == "longtext" %}
+{% if full %}{% if col.kind == "longtext" %}
   {% with text=p|attr_of:col.fields.0 %}{% if text %}<span title="{{ text }}">{{ text|truncatechars:long }}</span>{% else %}<span class="muted">empty</span>{% endif %}{% endwith %}
 {% elif col.kind == "choice" %}
   {% with level=p|attr_of:col.fields.0 rationale=p|attr_of:col.fields.1 %}
@@ -24,5 +24,30 @@
 {% elif col.kind == "applying" %}
   {% if applying %}<b>{{ applying }}</b> <span class="small muted">applying</span>{% else %}<span class="muted">0</span>{% endif %}
   {% if listed %}<div class="small muted" title="Submitted students with this college on their list, locked in or not">on {{ listed }} list{{ listed|pluralize }}</div>{% endif %}
+{% endif %}
+{% else %}
+{% comment %}The Colleges tab shows each cell in short (decision 90): a line or two, the rest on hover. The college's
+page (full) shows everything.{% endcomment %}
+{% if col.kind == "longtext" %}
+  {% with text=p|attr_of:col.fields.0 %}{% if text %}<div class="clamp" title="{{ text }}">{{ text|truncatechars:400 }}</div>{% else %}<span class="muted">empty</span>{% endif %}{% endwith %}
+{% elif col.kind == "choice" %}
+  {% with level=p|attr_of:col.fields.0 rationale=p|attr_of:col.fields.1 %}
+  {% if level %}<span class="badge l{{ level|choice_rank }}" title="{{ rationale }}">{{ p|choice_label:col.fields.0 }}</span>{% else %}<span class="muted">not set</span>{% endif %}
+  {% endwith %}
+{% elif col.kind == "hubspot" %}
+  {% if hubspot_items %}<a href="{% url 'college_detail' college.unitid %}#hubspot" class="nowrap">{{ hubspot_items|length }} note{{ hubspot_items|length|pluralize }}</a>
+  <div class="small muted clamp1" title="{{ hubspot_items.0.raw_text }}">{{ hubspot_items.0.title }}</div>{% else %}<span class="muted">none</span>{% endif %}
+{% elif col.kind == "facts_tests" %}
+  {% if facts %}<div class="nowrap">{% if facts.test_policy %}<span class="badge">{{ facts.get_test_policy_display }}</span>{% else %}<span class="muted">policy?</span>{% endif %}
+  {% if facts.sat_p75 %} {{ facts.sat_p25|default:"?" }}-{{ facts.sat_p75 }}{% endif %}</div>
+  {% if facts.women_only %}<div class="small muted">Women only</div>{% endif %}{% else %}<span class="muted">not imported</span>{% endif %}
+{% elif col.kind == "facts_det" %}
+  {% if facts %}<div class="nowrap" title="{{ facts.det_note }}">{% if facts.det_minimum %}Min <b>{{ facts.det_minimum }}</b>{% endif %}{% if facts.det_recommended %}{% if facts.det_minimum %} · {% endif %}rec. {{ facts.det_recommended }}{% endif %}{% if not facts.det_minimum and not facts.det_recommended %}<span class="muted">none set</span>{% endif %}</div>{% else %}<span class="muted">not imported</span>{% endif %}
+{% elif col.kind == "facts_majors" %}
+  {% if programs.ipeds or programs.niche %}<div class="nowrap">{{ programs.ipeds }} majors</div>
+  {% with best=programs.niche.0 %}{% if best %}<div class="small muted clamp1" title="{% for p in programs.niche|slice:':5' %}Niche #{{ p.niche_rank }} {{ p.name }}{% if not forloop.last %}, {% endif %}{% endfor %}">#{{ best.niche_rank }} {{ best.name }}</div>{% endif %}{% endwith %}{% else %}<span class="muted">not imported</span>{% endif %}
+{% elif col.kind == "applying" %}
+  <span class="nowrap">{% if applying %}<b>{{ applying }}</b>{% else %}<span class="muted">0</span>{% endif %}{% if listed %}<span class="small muted" title="Submitted students with this college on their list, locked in or not">&nbsp;· on {{ listed }} list{{ listed|pluralize }}</span>{% endif %}</span>
+{% endif %}
 {% endif %}
 {% endspaceless %}

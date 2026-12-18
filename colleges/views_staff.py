@@ -91,7 +91,7 @@ def render_cell(col, college, profile, provenance, counts, notes=(), full=False)
         "col": col, "college": college, "p": profile, "source": source, "hubspot_items": notes,
         "source_label": SOURCE_LABELS.get(source.source, source.source) if source else "",
         "short": 100000 if full else 140, "long": 100000 if full else 260, "applying": applying, "listed": listed,
-        "facts": facts, "programs": programs, "top": 100 if full else 3,
+        "facts": facts, "programs": programs, "top": 100 if full else 3, "full": full,
     })
     if col.kind == "applying":
         sort = applying
@@ -248,7 +248,7 @@ def render_student_cell(col, st, full=False):
         applicant = strength.refresh(st)
     html = render_to_string("colleges/staff/_student_cell.html", {
         "col": col, "s": st, "short": 100000 if full else 140, "long": 100000 if full else 260,
-        "applicant": applicant,
+        "applicant": applicant, "full": full,
     })
     if col.kind == "s_academic":
         return {"html": html, "sort": ACADEMIC_ORDER.get(applicant.academic_level, "")}

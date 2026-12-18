@@ -71,6 +71,19 @@ def demo_reset(request):
     return redirect("/" if request.user.is_staff else "/portal/")
 
 
+@require_POST
+def demo_switch(request):
+    """The demo banner's role switch (decision 94): from the student demo to the counselors' and back."""
+    if not accounts.is_demo_login(request.user):
+        raise Http404
+    other = accounts.DEMO_USERNAME if accounts.is_demo_staff(request.user) else accounts.DEMO_STAFF_USERNAME
+    user = User.objects.filter(username=other, is_active=True).first()
+    if user is None:
+        raise Http404
+    demo_admin.switch(request, user)
+    return redirect("/" if user.is_staff else "/portal/")
+
+
 @login_not_required
 def register(request):
     """Step 1: the student enters their email; if it is on the list, a one-time link is emailed."""

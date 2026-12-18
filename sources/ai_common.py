@@ -4,8 +4,8 @@ top-10 rule, and the life of a run (a background thread, the pause while the AI 
 restart). No request is made here.
 
 Until decision 86 this was sources/ai_match.py, the first AI engine (decision 61: one request rated every college high,
-medium or low). That engine is gone; its code is in the sibling folder ugs-rd-matching-v4 and in git (tag
-before-decision-86). Its runs stay in the database (AIMatch.engine "ai_match") and no page shows them.
+medium or low). That engine is gone; its code is in git (tag v2-first-ai-engine, or
+before-decision-86 beside the fit engine). Its runs stay in the database (AIMatch.engine "ai_match") and no page shows them.
 
 Privacy: only the fictional sample cohort is sent unless .env has ALLOW_STUDENT_DATA_TO_AI=1.
 """
